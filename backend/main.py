@@ -17,11 +17,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from routers import users , incomes, expenses, loans
+from routers import users , incomes, expenses, loans, ai
 app.include_router(users.router, prefix="/api/users", tags=["Users"])
 app.include_router(incomes.router, prefix="/api/incomes", tags=["Incomes"])
 app.include_router(expenses.router, prefix="/api/expenses", tags=["Expenses"])
 app.include_router(loans.router, prefix="/api/loans", tags=["Loans"])  
+app.include_router(ai.router, prefix="/api/ai", tags=["AI Optimization"])  # Include the AI optimization router
 
 @app.get("/")
 def read_root():
