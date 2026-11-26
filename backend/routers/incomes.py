@@ -36,7 +36,7 @@ def get_incomes(token: dict = Depends(verify_token)):
 
     incomes_list = []
     for doc in docs:
-        data = doc.to.dict()
+        data = doc.to_dict()
         data["id"] = doc.id #add id so the mobile app knows
         incomes_list.append(data)
 

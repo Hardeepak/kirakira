@@ -35,3 +35,22 @@ def test_get_loan_summary():
     assert response.status_code == 200
     #at least 15000
     assert response.json() ["total_current_debt"] >= 15000.0
+
+def test_optimize_allocation():
+    response = client.post("/api/ai/optimize_allocation", json={"surplus_cash": 500.0, "strategy": "optimal"})
+    assert response.status_code == 200
+    assert "allocation_plan" in response.json()
+    assert response.json()["total_annual_interest_saved"] > 0
+
+def test_debt_free_timeline():
+    response = client.get("/api/ai/debt_free_timeline")
+    assert response.status_code == 200
+    assert "baseline_timeline_months" in response.json()
+    
+def test_financial_health_overview():
+    response = client.get("/api/ai/financial_health_overview")
+    assert response.status_code == 200
+    data = response.json()
+    assert "summary" in data
+    assert "timeline" in data
+    assert "optimal_repayment_plan" in data
