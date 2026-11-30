@@ -33,20 +33,21 @@ def create_or_update_profile(profile: UserProfile, token: dict = Depends(verify_
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Error saving profile: {str(e)}"
         )
-    #4. Read profile endpoint
-    @router.get("/")
-    def get_profile(token: dict = Depends(verify_token)):
-        """
-        Fetches the current user's profile from Firestore.
-        """
-        uid = token.get("uid")
+    
+#4. Read profile endpoint
+@router.get("/")
+def get_profile(token: dict = Depends(verify_token)):
+    """
+    Fetches the current user's profile from Firestore.
+    """
+    uid = token.get("uid")
 
-        # Go to the users collection and find the doc with uid
-        doc_ref = db.collection("users").document(uid).get()
+    # Go to the users collection and find the doc with uid
+    doc_ref = db.collection("users").document(uid).get()
 
-        if not doc_ref.exists:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Profile not found"
-            )
-        return doc_ref.to_dict()
+    if not doc_ref.exists:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Profile not found"
+        )
+    return doc_ref.to_dict()
