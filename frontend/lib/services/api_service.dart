@@ -3,13 +3,18 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiService {
-  // automatically uses 10.0.2.2 for android emulator / 127.0.0.1 for windows/web
+  // Editable server IP so you never need to rebuild the APK when Wi-Fi changes!
+  static String customServerIp = '10.154.8.140';
+  static bool offlineMode = false;
+
   static String get baseUrl {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.154.8.140:8000/api'; //to change wifi
+      return 'http://$customServerIp:8000/api';
     }
     return 'http://127.0.0.1:8000/api';
   }
+
+  static const Duration _timeout = Duration(seconds: 2);
 
   static String? _authToken;
   static String currentUserName = 'KiraKira User';
@@ -17,7 +22,7 @@ class ApiService {
   static double currentTargetSavings = 500.0;
 
   static Map<String, String> get _headers => {
-    'content-Type': 'application/json',
+    'Content-Type': 'application/json',
     if (_authToken != null) 'Authorization': 'Bearer $_authToken',
   };
 
@@ -45,20 +50,24 @@ class ApiService {
       currentTargetSavings = targetSavings;
     }
 
+    if (offlineMode) return true;
+
     try {
       if (!isLogin) {
-        await http.post(
-          Uri.parse('$baseUrl/users/'),
-          headers: _headers,
-          body: jsonEncode({
-            'name': currentUserName,
-            'target_savings': currentTargetSavings,
-          }),
-        );
+        await http
+            .post(
+              Uri.parse('$baseUrl/users/'),
+              headers: _headers,
+              body: jsonEncode({
+                'name': currentUserName,
+                'target_savings': currentTargetSavings,
+              }),
+            )
+            .timeout(_timeout);
       } else {
         final res = await http
             .get(Uri.parse('$baseUrl/users/'), headers: _headers)
-            .timeout(const Duration(seconds: 2));
+            .timeout(_timeout);
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           currentUserName = data['name'] ?? currentUserName;
@@ -67,12 +76,14 @@ class ApiService {
       }
       return true;
     } catch (e) {
-      debugPrint('Backend connection note: $e');
+      // Automatically switch to fast Offline Mode if server isn't reachable
+      offlineMode = true;
+      debugPrint('Switched to Offline Mode: $e');
       return true;
     }
   }
 
-  // Local fallback lists so UI works even if backend is offline
+  // Local fallback lists so UI works smoothly offline
   static final List<Map<String, dynamic>> _localIncomes = [
     {
       'id': 'inc_1',
@@ -106,19 +117,20 @@ class ApiService {
     },
   ];
 
-  // --- INCOMES API (Day 65) ---
+  // --- INCOMES API ---
   static Future<List<Map<String, dynamic>>> getIncomes() async {
-    try {
-      final res = await http.get(
-        Uri.parse('$baseUrl/incomes/'),
-        headers: _headers,
-      );
-      if (res.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(res.body);
-        return data.map((e) => Map<String, dynamic>.from(e)).toList();
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .get(Uri.parse('$baseUrl/incomes/'), headers: _headers)
+            .timeout(_timeout);
+        if (res.statusCode == 200) {
+          final List<dynamic> data = jsonDecode(res.body);
+          return data.map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      } catch (_) {
+        offlineMode = true;
       }
-    } catch (e) {
-      debugPrint('Using local incomes fallback: $e');
     }
     return List<Map<String, dynamic>>.from(_localIncomes);
   }
@@ -135,17 +147,19 @@ class ApiService {
       'date': date,
       'is_recurring': isRecurring,
     };
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/incomes/'),
-            headers: _headers,
-            body: jsonEncode(payload),
-          )
-          .timeout(const Duration(seconds: 2));
-      if (res.statusCode == 200) return true;
-    } catch (e) {
-      debugPrint('Offline addIncome fallback: $e');
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/incomes/'),
+              headers: _headers,
+              body: jsonEncode(payload),
+            )
+            .timeout(_timeout);
+        if (res.statusCode == 200) return true;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     _localIncomes.insert(0, {
       'id': 'inc_${DateTime.now().millisecondsSinceEpoch}',
@@ -155,25 +169,30 @@ class ApiService {
   }
 
   static Future<void> deleteIncome(String id) async {
-    try {
-      await http.delete(Uri.parse('$baseUrl/incomes/$id'), headers: _headers);
-    } catch (_) {}
+    if (!offlineMode) {
+      try {
+        await http
+            .delete(Uri.parse('$baseUrl/incomes/$id'), headers: _headers)
+            .timeout(_timeout);
+      } catch (_) {}
+    }
     _localIncomes.removeWhere((item) => item['id'] == id);
   }
 
-  // --- EXPENSES API (Day 65) ---
+  // --- EXPENSES API ---
   static Future<List<Map<String, dynamic>>> getExpenses() async {
-    try {
-      final res = await http.get(
-        Uri.parse('$baseUrl/expenses/'),
-        headers: _headers,
-      );
-      if (res.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(res.body);
-        return data.map((e) => Map<String, dynamic>.from(e)).toList();
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .get(Uri.parse('$baseUrl/expenses/'), headers: _headers)
+            .timeout(_timeout);
+        if (res.statusCode == 200) {
+          final List<dynamic> data = jsonDecode(res.body);
+          return data.map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      } catch (_) {
+        offlineMode = true;
       }
-    } catch (e) {
-      debugPrint('Using local expenses fallback: $e');
     }
     return List<Map<String, dynamic>>.from(_localExpenses);
   }
@@ -190,15 +209,19 @@ class ApiService {
       'date': date,
       'is_recurring': isRecurring,
     };
-    try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/expenses/'),
-        headers: _headers,
-        body: jsonEncode(payload),
-      );
-      if (res.statusCode == 200) return true;
-    } catch (e) {
-      debugPrint('Offline addExpense fallback: $e');
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/expenses/'),
+              headers: _headers,
+              body: jsonEncode(payload),
+            )
+            .timeout(_timeout);
+        if (res.statusCode == 200) return true;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     _localExpenses.insert(0, {
       'id': 'exp_${DateTime.now().millisecondsSinceEpoch}',
@@ -208,9 +231,13 @@ class ApiService {
   }
 
   static Future<void> deleteExpense(String id) async {
-    try {
-      await http.delete(Uri.parse('$baseUrl/expenses/$id'), headers: _headers);
-    } catch (_) {}
+    if (!offlineMode) {
+      try {
+        await http
+            .delete(Uri.parse('$baseUrl/expenses/$id'), headers: _headers)
+            .timeout(_timeout);
+      } catch (_) {}
+    }
     _localExpenses.removeWhere((item) => item['id'] == id);
   }
 
@@ -241,19 +268,20 @@ class ApiService {
     },
   ];
 
-  // --- LOANS API (Day 66 & 67) ---
+  // --- LOANS API ---
   static Future<List<Map<String, dynamic>>> getLoans() async {
-    try {
-      final res = await http.get(
-        Uri.parse('$baseUrl/loans/'),
-        headers: _headers,
-      );
-      if (res.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(res.body);
-        return data.map((e) => Map<String, dynamic>.from(e)).toList();
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .get(Uri.parse('$baseUrl/loans/'), headers: _headers)
+            .timeout(_timeout);
+        if (res.statusCode == 200) {
+          final List<dynamic> data = jsonDecode(res.body);
+          return data.map((e) => Map<String, dynamic>.from(e)).toList();
+        }
+      } catch (_) {
+        offlineMode = true;
       }
-    } catch (e) {
-      debugPrint('Using local loans fallback: $e');
     }
     return List<Map<String, dynamic>>.from(_localLoans);
   }
@@ -272,15 +300,19 @@ class ApiService {
       'minimum_payment': minimumPayment,
       'remaining_months': remainingMonths,
     };
-    try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/loans/'),
-        headers: _headers,
-        body: jsonEncode(payload),
-      );
-      if (res.statusCode == 200) return true;
-    } catch (e) {
-      debugPrint('Offline addLoan fallback: $e');
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/loans/'),
+              headers: _headers,
+              body: jsonEncode(payload),
+            )
+            .timeout(_timeout);
+        if (res.statusCode == 200) return true;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     _localLoans.add({
       'id': 'loan_${DateTime.now().millisecondsSinceEpoch}',
@@ -290,36 +322,46 @@ class ApiService {
   }
 
   static Future<void> deleteLoan(String id) async {
-    try {
-      await http.delete(Uri.parse('$baseUrl/loans/$id'), headers: _headers);
-    } catch (_) {}
+    if (!offlineMode) {
+      try {
+        await http
+            .delete(Uri.parse('$baseUrl/loans/$id'), headers: _headers)
+            .timeout(_timeout);
+      } catch (_) {}
+    }
     _localLoans.removeWhere((item) => item['id'] == id);
   }
 
-  // --- AI OPTIMIZATION & ML API (Week 11: Day 73 & 74) ---
+  // --- AI OPTIMIZATION API ---
   static Future<Map<String, dynamic>> runAiOptimization({
     required double surplusCash,
     required String strategy,
     required List<Map<String, dynamic>> loans,
   }) async {
     final safeSurplus = surplusCash > 0 ? surplusCash : 300.0;
-    try {
-      final res = await http.post(
-        Uri.parse('$baseUrl/ai/optimize_allocation'),
-        headers: _headers,
-        body: jsonEncode({'surplus_cash': safeSurplus, 'strategy': strategy}),
-      );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        if (data['allocation_plan'] != null) {
-          return Map<String, dynamic>.from(data);
+    if (!offlineMode) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$baseUrl/ai/optimize_allocation'),
+              headers: _headers,
+              body: jsonEncode({
+                'surplus_cash': safeSurplus,
+                'strategy': strategy,
+              }),
+            )
+            .timeout(_timeout);
+        if (res.statusCode == 200) {
+          final data = jsonDecode(res.body);
+          if (data['allocation_plan'] != null) {
+            return Map<String, dynamic>.from(data);
+          }
         }
+      } catch (_) {
+        offlineMode = true;
       }
-    } catch (e) {
-      debugPrint('Using local AI optimization engine fallback: $e');
     }
 
-    // Local deterministic fallback matching backend LP / Snowball math
     final sorted = List<Map<String, dynamic>>.from(loans);
     if (strategy == 'snowball') {
       sorted.sort(

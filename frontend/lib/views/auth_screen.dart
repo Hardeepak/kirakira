@@ -13,6 +13,7 @@ class AuthScreen extends StatefulWidget {
 class _AuthScreenState extends State<AuthScreen> {
   bool _isLogin = true;
   bool _obscurePassword = true;
+  bool _isSubmitting = false;
   final _formKey = GlobalKey<FormState>();
 
   // Controllers for user input
@@ -32,6 +33,8 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Future<void> _submitForm() async {
     if (_formKey.currentState!.validate()) {
+      setState(() => _isSubmitting = true);
+
       final success = await ApiService.authenticateUser(
         email: _emailController.text,
         password: _passwordController.text,
@@ -41,6 +44,7 @@ class _AuthScreenState extends State<AuthScreen> {
       );
 
       if (!mounted) return;
+      setState(() => _isSubmitting = false);
 
       if (success) {
         Navigator.of(
@@ -50,13 +54,77 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  void _showServerSettingsDialog() {
+    final ipController = TextEditingController(text: ApiService.customServerIp);
+    bool useOffline = ApiService.offlineMode;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Connection Mode'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Offline Demo Mode'),
+                subtitle: const Text('Run instantly without laptop server'),
+                value: useOffline,
+                onChanged: (v) => setDialogState(() => useOffline = v),
+              ),
+              if (!useOffline) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: ipController,
+                  decoration: const InputDecoration(
+                    labelText: 'Server IP or Tunnel Host',
+                    hintText: 'e.g. 192.168.43.100',
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                ApiService.offlineMode = useOffline;
+                ApiService.customServerIp = ipController.text.trim();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(
+              Icons.settings_ethernet,
+              color: AppColors.textSecondary,
+            ),
+            tooltip: 'Server / Offline Settings',
+            onPressed: _showServerSettingsDialog,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
@@ -177,10 +245,19 @@ class _AuthScreenState extends State<AuthScreen> {
 
                     const SizedBox(height: 12),
 
-                    // 6. Primary Submit Button
+                    // 6. Primary Submit Button with Loading Spinner
                     ElevatedButton(
-                      onPressed: _submitForm,
-                      child: Text(_isLogin ? 'Sign In' : 'Create Account'),
+                      onPressed: _isSubmitting ? null : _submitForm,
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(_isLogin ? 'Sign In' : 'Create Account'),
                     ),
                     const SizedBox(height: 20),
 
