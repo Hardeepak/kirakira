@@ -1,12 +1,25 @@
+import os
+import json
 import firebase_admin
-from firebase_admin import credentials
-from firebase_admin import firestore
+from firebase_admin import credentials, firestore
 
-#1. Initialize Firebase Admin SDK
-cred = credentials.Certificate('firebase-credentials.json')
+# 1. Initialize Firebase Admin SDK (Cloud Env Var OR Secret File OR Local File)
+firebase_env_json = os.environ.get("FIREBASE_CREDENTIALS")
+
+if firebase_env_json:
+    # Used on Render.com via Environment Variable
+    cred_dict = json.loads(firebase_env_json)
+    cred = credentials.Certificate(cred_dict)
+elif os.path.exists("/etc/secrets/firebase-credentials.json"):
+    # Used on Render.com if uploaded as a Secret File
+    cred = credentials.Certificate("/etc/secrets/firebase-credentials.json")
+else:
+    # Used locally on your laptop
+    cred = credentials.Certificate("firebase-credentials.json")
+
 firebase_admin.initialize_app(cred)
 
-#2. Get a reference to the Firestore database
+# 2. Get a reference to the Firestore database
 db = firestore.client()
 
 def test_connect():
