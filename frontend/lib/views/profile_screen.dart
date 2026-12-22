@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import 'auth_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -263,6 +264,175 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
                     },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showPaymentReminderSheet(AppStateNotifier appState) {
+    int chosenDay = appState.reminderDay;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.card(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border(ctx),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Monthly Payment Reminder',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary(ctx),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pick one day each month (9:00 AM) to receive an Android notification reminding you to pay your loans.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary(ctx),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: 28,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 7,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                    ),
+                    itemBuilder: (_, idx) {
+                      final day = idx + 1;
+                      final isSelected = day == chosenDay;
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setModalState(() => chosenDay = day),
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            gradient: isSelected ? AppColors.heroGradient : null,
+                            color: isSelected ? null : AppColors.bg(ctx),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: isSelected
+                                  ? Colors.transparent
+                                  : AppColors.border(ctx),
+                            ),
+                          ),
+                          child: Text(
+                            '$day',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isSelected
+                                  ? Colors.white
+                                  : AppColors.textPrimary(ctx),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: () async {
+                            await NotificationService.showInstantTestReminder(
+                              dayOfMonth: chosenDay,
+                            );
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Test notification sent!'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.notifications_active_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('Test Alert'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          onPressed: () async {
+                            appState.setReminderDay(chosenDay);
+                            appState.setPaymentReminders(true);
+                            await NotificationService
+                                .scheduleMonthlyPaymentReminder(
+                              dayOfMonth: chosenDay,
+                            );
+                            await ApiService.updateUserProfile(
+                              name: ApiService.currentUserName,
+                              age: ApiService.currentUserAge,
+                              education: ApiService.currentUserEducation,
+                              targetSavings: ApiService.currentTargetSavings,
+                              paymentReminders: true,
+                              reminderDay: chosenDay,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+                            if (!mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Monthly reminder set for the ${NotificationService.ordinal(chosenDay)} at 9:00 AM',
+                                ),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          },
+                          child: const Text('Save Day'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -575,20 +745,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 Divider(height: 1, color: AppColors.border(context)),
 
-                // 4. Payment Reminders Toggle
+                // 4. Payment Reminders Toggle + Monthly Day Picker
                 _SettingsSwitchTile(
                   icon: Icons.notifications_none_rounded,
                   title: 'Payment Reminders',
-                  subtitle: 'Monthly loan due alerts',
+                  subtitle: appState.paymentReminders
+                      ? 'Every ${NotificationService.ordinal(appState.reminderDay)} of the month • Tap to change'
+                      : 'Off • Tap to set monthly day',
                   value: appState.paymentReminders,
+                  onTap: () => _showPaymentReminderSheet(appState),
                   onChanged: (val) async {
                     appState.setPaymentReminders(val);
+                    if (val) {
+                      await NotificationService.scheduleMonthlyPaymentReminder(
+                        dayOfMonth: appState.reminderDay,
+                      );
+                    } else {
+                      await NotificationService.cancelPaymentReminders();
+                    }
                     await ApiService.updateUserProfile(
                       name: ApiService.currentUserName,
                       age: ApiService.currentUserAge,
                       education: ApiService.currentUserEducation,
                       targetSavings: ApiService.currentTargetSavings,
                       paymentReminders: val,
+                      reminderDay: appState.reminderDay,
                     );
                   },
                 ),
@@ -772,6 +953,7 @@ class _SettingsSwitchTile extends StatelessWidget {
   final String subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final VoidCallback? onTap;
 
   const _SettingsSwitchTile({
     required this.icon,
@@ -779,12 +961,14 @@ class _SettingsSwitchTile extends StatelessWidget {
     required this.subtitle,
     required this.value,
     required this.onChanged,
+    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      onTap: onTap,
       leading: Container(
         width: 38,
         height: 38,

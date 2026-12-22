@@ -6,7 +6,9 @@ import '../core/app_state.dart';
 import '../services/api_service.dart';
 
 class TrackerScreen extends StatefulWidget {
-  const TrackerScreen({super.key});
+  final VoidCallback? onOpenAiPlan;
+
+  const TrackerScreen({super.key, this.onOpenAiPlan});
 
   @override
   State<TrackerScreen> createState() => _TrackerScreenState();
@@ -81,6 +83,26 @@ class _TrackerScreenState extends State<TrackerScreen> {
     final available = (_totalIncome - _totalExpense).clamp(0.0, double.infinity);
     final postMin = (available - _totalMinDebt).clamp(0.0, double.infinity);
     return postMin * 0.25;
+  }
+
+  void _notifyBudgetChanged(String reason) {
+    if (!mounted) return;
+    context.read<AppStateNotifier>().markAiPlanNeedsReview(reason);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Budget updated — New AI plan ready'),
+          behavior: SnackBarBehavior.floating,
+          action: widget.onOpenAiPlan == null
+              ? null
+              : SnackBarAction(
+                  label: 'View Plan',
+                  textColor: AppColors.secondary,
+                  onPressed: () => widget.onOpenAiPlan?.call(),
+                ),
+        ),
+      );
   }
 
   void _showTransactionModal({Map<String, dynamic>? existing, bool? defaultExpense}) {
@@ -270,6 +292,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
 
                           if (!ctx.mounted) return;
                           Navigator.pop(ctx);
+                          _notifyBudgetChanged('Cash flow updated');
                           _loadData();
                         }
                       },
@@ -748,6 +771,7 @@ class _TrackerScreenState extends State<TrackerScreen> {
                     } else {
                       await ApiService.deleteIncome(id);
                     }
+                    _notifyBudgetChanged('Cash flow updated');
                     _loadData();
                   },
                 );

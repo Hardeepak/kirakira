@@ -33,11 +33,11 @@ class AppColors {
   static const Color darkTextSecondary = Color(0xFF94A3B8);
   static const Color darkTextMuted = Color(0xFF64748B);
 
-  // Gradients
+  // Gradients (Unified Dark Slate-Teal Identity Card Tone)
   static const LinearGradient heroGradient = LinearGradient(
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
-    colors: [Color(0xFF14B8A6), Color(0xFF0D9488), Color(0xFF065F46)],
+    colors: [Color(0xFF0F172A), Color(0xFF115E59), Color(0xFF0D9488)],
   );
 
   static const LinearGradient idCardGradient = LinearGradient(

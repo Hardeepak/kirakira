@@ -27,8 +27,14 @@ class ApiService {
   static String currentPreferredModel = 'optimal'; // 'optimal' | 'snowball'
   static bool currentDarkMode = false;
   static bool currentPaymentReminders = true;
+  static int currentReminderDay = 5;
   static double? lastExecutedSaving;
   static double? lastExecutedDebtPay;
+
+  static void clearExecutedSnapshot() {
+    lastExecutedSaving = null;
+    lastExecutedDebtPay = null;
+  }
 
   static Map<String, String> get _headers => {
         'Content-Type': 'application/json',
@@ -96,6 +102,7 @@ class ApiService {
                 'preferred_model': currentPreferredModel,
                 'dark_mode': currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
+                'reminder_day': currentReminderDay,
               }),
             )
             .timeout(_timeout);
@@ -112,6 +119,7 @@ class ApiService {
           currentPreferredModel = data['preferred_model'] ?? 'optimal';
           currentDarkMode = data['dark_mode'] ?? false;
           currentPaymentReminders = data['payment_reminders'] ?? true;
+          currentReminderDay = (data['reminder_day'] ?? 5) as int;
         }
       }
       return true;
@@ -130,6 +138,7 @@ class ApiService {
     String? preferredModel,
     bool? darkMode,
     bool? paymentReminders,
+    int? reminderDay,
   }) async {
     currentUserName = name.trim();
     currentUserAge = age;
@@ -138,6 +147,7 @@ class ApiService {
     if (preferredModel != null) currentPreferredModel = preferredModel;
     if (darkMode != null) currentDarkMode = darkMode;
     if (paymentReminders != null) currentPaymentReminders = paymentReminders;
+    if (reminderDay != null) currentReminderDay = reminderDay.clamp(1, 28);
 
     if (!offlineMode) {
       try {
@@ -153,6 +163,7 @@ class ApiService {
                 'preferred_model': currentPreferredModel,
                 'dark_mode': currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
+                'reminder_day': currentReminderDay,
               }),
             )
             .timeout(_timeout);

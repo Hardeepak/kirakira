@@ -173,6 +173,7 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
                 ),
               );
               if (!mounted) return;
+              context.read<AppStateNotifier>().clearAiPlanNeedsReview();
               _showExecutedSuccessPopup();
             },
             child: const Text('Confirm'),
@@ -265,9 +266,14 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
           child: ListView(
             padding: EdgeInsets.zero,
             children: [
-              // TOP CURVED TEAL HERO HEADER + BOX 1 (AVAILABLE BALANCE — CLEAN)
+              // TOP CURVED HERO HEADER + BOX 1 (AVAILABLE BALANCE — CLEAN)
               Container(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  MediaQuery.of(context).padding.top + 16,
+                  20,
+                  24,
+                ),
                 decoration: const BoxDecoration(
                   gradient: AppColors.heroGradient,
                   borderRadius: BorderRadius.vertical(
@@ -664,6 +670,43 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
+
+                    if (appState.aiNeedsReview) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFFF59E0B).withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.auto_awesome,
+                              size: 16,
+                              color: Color(0xFFD97706),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${appState.aiUpdateReason.isEmpty ? "Budget updated" : appState.aiUpdateReason} — tap Execute to lock in your new plan.',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFFD97706),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     // EXECUTE ALLOCATION BUTTON
                     ElevatedButton(

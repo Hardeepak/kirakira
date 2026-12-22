@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
+import '../core/app_state.dart';
 import '../services/api_service.dart';
 
 class LoanManagerScreen extends StatefulWidget {
-  const LoanManagerScreen({super.key});
+  final VoidCallback? onOpenAiPlan;
+
+  const LoanManagerScreen({super.key, this.onOpenAiPlan});
 
   @override
   State<LoanManagerScreen> createState() => _LoanManagerScreenState();
@@ -45,6 +49,26 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
     return AppColors.savingGreen;
   }
 
+  void _notifyLoansChanged() {
+    if (!mounted) return;
+    context.read<AppStateNotifier>().markAiPlanNeedsReview('Loans updated');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('Loans updated — New AI plan ready'),
+          behavior: SnackBarBehavior.floating,
+          action: widget.onOpenAiPlan == null
+              ? null
+              : SnackBarAction(
+                  label: 'View Plan',
+                  textColor: AppColors.secondary,
+                  onPressed: () => widget.onOpenAiPlan?.call(),
+                ),
+        ),
+      );
+  }
+
   Future<void> _confirmDeleteLoan(Map<String, dynamic> loan) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -82,6 +106,7 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
 
     if (confirmed == true) {
       await ApiService.deleteLoan(loan['id'].toString());
+      _notifyLoansChanged();
       _loadLoans();
     }
   }
@@ -294,6 +319,7 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                       }
                       if (!ctx.mounted) return;
                       Navigator.of(ctx).pop();
+                      _notifyLoansChanged();
                       _loadLoans();
                     },
                     child: Text(isEdit ? 'Update Loan' : 'Save Loan Profile'),

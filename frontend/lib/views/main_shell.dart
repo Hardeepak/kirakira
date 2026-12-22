@@ -29,11 +29,11 @@ class _MainShellState extends State<MainShell> {
       case 0:
         return HomeScreen(onOpenAiPlan: () => _selectTab(2));
       case 1:
-        return const TrackerScreen();
+        return TrackerScreen(onOpenAiPlan: () => _selectTab(2));
       case 2:
         return const AiEngineScreen();
       case 3:
-        return const LoanManagerScreen();
+        return LoanManagerScreen(onOpenAiPlan: () => _selectTab(2));
       case 4:
         return const ProfileScreen();
       default:
@@ -147,31 +147,53 @@ class _MainShellState extends State<MainShell> {
                   child: Center(
                     child: GestureDetector(
                       onTap: () => _selectTab(2),
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: AppColors.heroGradient,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.primary.withValues(
-                                alpha: _selectedIndex == 2 ? 0.50 : 0.32,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: AppColors.heroGradient,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: AppColors.primary.withValues(
+                                    alpha: _selectedIndex == 2 ? 0.50 : 0.32,
+                                  ),
+                                  blurRadius: _selectedIndex == 2 ? 18 : 12,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                              border: Border.all(
+                                color: AppColors.card(context),
+                                width: 3,
                               ),
-                              blurRadius: _selectedIndex == 2 ? 18 : 12,
-                              offset: const Offset(0, 5),
                             ),
-                          ],
-                          border: Border.all(
-                            color: AppColors.card(context),
-                            width: 3,
+                            child: const Icon(
+                              Icons.bolt_rounded,
+                              color: Colors.white,
+                              size: 28,
+                            ),
                           ),
-                        ),
-                        child: const Icon(
-                          Icons.bolt_rounded,
-                          color: Colors.white,
-                          size: 28,
-                        ),
+                          if (appState.aiNeedsReview)
+                            Positioned(
+                              top: 2,
+                              right: 2,
+                              child: Container(
+                                width: 13,
+                                height: 13,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF59E0B),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: AppColors.card(context),
+                                    width: 2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),

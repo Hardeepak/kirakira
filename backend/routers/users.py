@@ -16,6 +16,7 @@ class UserProfile(BaseModel):
     preferred_model: Optional[str] = Field(default="optimal", description="optimal | snowball")
     dark_mode: Optional[bool] = False
     payment_reminders: Optional[bool] = True
+    reminder_day: Optional[int] = Field(default=5, ge=1, le=28, description="Monthly reminder day (1-28)")
 
 class ChangePasswordReq(BaseModel):
     current_password: str = Field(..., min_length=6)

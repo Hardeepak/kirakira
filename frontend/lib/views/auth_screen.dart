@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 import 'main_shell.dart';
 
 class AuthScreen extends StatefulWidget {
@@ -49,6 +50,12 @@ class _AuthScreenState extends State<AuthScreen> {
         appState.setPreferredModel(ApiService.currentPreferredModel);
         appState.setDarkMode(ApiService.currentDarkMode);
         appState.setPaymentReminders(ApiService.currentPaymentReminders);
+        appState.setReminderDay(ApiService.currentReminderDay);
+        if (ApiService.currentPaymentReminders) {
+          NotificationService.scheduleMonthlyPaymentReminder(
+            dayOfMonth: ApiService.currentReminderDay,
+          );
+        }
 
         // Show first-time TnG on-page guide automatically for brand new registrations
         if (!_isLogin) {
