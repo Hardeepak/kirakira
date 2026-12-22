@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
-import '../services/api_service.dart';
-import 'auth_screen.dart';
-import 'cash_flow_screen.dart';
+import '../core/app_state.dart';
+import 'home_screen.dart';
+import 'tracker_screen.dart';
+import 'ai_engine_screen.dart';
 import 'loan_manager_screen.dart';
-import 'ai_dashboard_screen.dart';
+import 'profile_screen.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -15,132 +17,212 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int _selectedIndex = 0;
+  int _lastCoachStep = -1;
+
+  void _selectTab(int index) {
+    if (_selectedIndex == index) return;
+    setState(() => _selectedIndex = index);
+  }
+
+  Widget _buildActivePage() {
+    switch (_selectedIndex) {
+      case 0:
+        return HomeScreen(onOpenAiPlan: () => _selectTab(2));
+      case 1:
+        return const TrackerScreen();
+      case 2:
+        return const AiEngineScreen();
+      case 3:
+        return const LoanManagerScreen();
+      case 4:
+        return const ProfileScreen();
+      default:
+        return HomeScreen(onOpenAiPlan: () => _selectTab(2));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      const AiDashboardScreen(),
-      const CashFlowScreen(),
-      const LoanManagerScreen(),
-      _buildProfileTab(),
-    ];
+    final appState = context.watch<AppStateNotifier>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    // Auto-navigate tabs as user steps through TnG-style on-page guide (0=Home, 1=Tracker, 2=AI Engine)
+    if (appState.showCoachMarks && appState.coachStep != _lastCoachStep) {
+      _lastCoachStep = appState.coachStep;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedIndex != appState.coachStep) {
+          setState(() => _selectedIndex = appState.coachStep);
+        }
+      });
+    } else if (!appState.showCoachMarks) {
+      _lastCoachStep = -1;
+    }
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        title: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/images/KiraKiraLogo.png',
-                width: 32,
-                height: 32,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Text(
-              'KiraKira AI',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
-            ),
-          ],
+      backgroundColor: AppColors.bg(context),
+      body: _buildActivePage(),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: AppColors.card(context),
+          border: Border(
+            top: BorderSide(color: AppColors.border(context), width: 1),
+          ),
+          boxShadow: isDark
+              ? []
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 16,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
         ),
-      ),
-      body: pages[_selectedIndex],
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: AppColors.surface,
-        indicatorColor: AppColors.primary.withValues(alpha: 0.2),
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _selectedIndex = index;
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.auto_awesome_outlined),
-            selectedIcon: Icon(Icons.auto_awesome, color: AppColors.primary),
-            label: 'AI Hub',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.swap_vert_circle_outlined),
-            selectedIcon: Icon(
-              Icons.swap_vert_circle,
-              color: AppColors.surplusGreen,
-            ),
-            label: 'Cash Flow',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_outlined),
-            selectedIcon: Icon(
-              Icons.account_balance,
-              color: AppColors.warningOrange,
-            ),
-            label: 'Loans',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person, color: AppColors.primary),
-            label: 'Profile',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildProfileTab() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Card(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 68,
+            child: Stack(
+              clipBehavior: Clip.none,
               children: [
-                const CircleAvatar(
-                  radius: 36,
-                  backgroundColor: AppColors.primary,
-                  child: Icon(Icons.person, size: 40, color: Colors.white),
+                Row(
+                  children: [
+                    _NavTabItem(
+                      icon: Icons.home_outlined,
+                      label: 'Home',
+                      isSelected: _selectedIndex == 0,
+                      onTap: () => _selectTab(0),
+                    ),
+                    _NavTabItem(
+                      icon: Icons.receipt_long_outlined,
+                      label: 'Tracker',
+                      isSelected: _selectedIndex == 1,
+                      onTap: () => _selectTab(1),
+                    ),
+                    // Center spacer for elevated AI Engine button
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _selectTab(2),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            const SizedBox(height: 36),
+                            Text(
+                              'AI Engine',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: _selectedIndex == 2
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: _selectedIndex == 2
+                                    ? AppColors.primary
+                                    : AppColors.textSecondary(context),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _NavTabItem(
+                      icon: Icons.credit_card_outlined,
+                      label: 'Loans',
+                      isSelected: _selectedIndex == 3,
+                      onTap: () => _selectTab(3),
+                    ),
+                    _NavTabItem(
+                      icon: Icons.person_outline,
+                      label: 'Profile',
+                      isSelected: _selectedIndex == 4,
+                      onTap: () => _selectTab(4),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  ApiService.currentUserName,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+
+                // Elevated Glowing Teal Center AI Engine Button
+                Positioned(
+                  top: -16,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: GestureDetector(
+                      onTap: () => _selectTab(2),
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: AppColors.heroGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(
+                                alpha: _selectedIndex == 2 ? 0.50 : 0.32,
+                              ),
+                              blurRadius: _selectedIndex == 2 ? 18 : 12,
+                              offset: const Offset(0, 5),
+                            ),
+                          ],
+                          border: Border.all(
+                            color: AppColors.card(context),
+                            width: 3,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.bolt_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  ApiService.currentUserEmail,
-                  style: const TextStyle(color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                Chip(
-                  label: Text(
-                    'Target Savings: RM ${ApiService.currentTargetSavings.toStringAsFixed(0)} / mo',
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.debtRed,
-                  ),
-                  onPressed: () {
-                    ApiService.logout();
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (_) => const AuthScreen()),
-                    );
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Log Out'),
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavTabItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _NavTabItem({
+    required this.icon,
+    required this.label,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isSelected
+        ? AppColors.primary
+        : AppColors.textSecondary(context);
+
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 23),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
         ),
       ),
     );

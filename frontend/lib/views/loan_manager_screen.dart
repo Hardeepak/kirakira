@@ -30,42 +30,94 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
   }
 
   double get _totalDebt => _loans.fold(
-    0.0,
-    (sum, item) => sum + (item['principal_amount'] as num).toDouble(),
-  );
+        0.0,
+        (sum, item) => sum + (item['principal_amount'] as num).toDouble(),
+      );
 
   double get _totalMonthlyMinimum => _loans.fold(
-    0.0,
-    (sum, item) => sum + (item['minimum_payment'] as num).toDouble(),
-  );
+        0.0,
+        (sum, item) => sum + (item['minimum_payment'] as num? ?? 0).toDouble(),
+      );
 
   Color _rateColor(double rate) {
-    if (rate >= 10.0) return AppColors.debtRed;
+    if (rate >= 10.0) return AppColors.expenseRed;
     if (rate >= 3.0) return AppColors.warningOrange;
-    return AppColors.surplusGreen;
+    return AppColors.savingGreen;
   }
 
-  void _showAddLoanModal() {
-    final typeController = TextEditingController(text: 'PTPTN Study Loan');
-    final principalController = TextEditingController();
-    final rateController = TextEditingController(text: '1.0');
-    final minPayController = TextEditingController();
-    final monthsController = TextEditingController(text: '120');
+  Future<void> _confirmDeleteLoan(Map<String, dynamic> loan) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.card(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Delete Loan?',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimary(context),
+          ),
+        ),
+        content: Text(
+          'Remove "${loan['loan_type'] ?? 'Loan'}" (RM ${(loan['principal_amount'] as num).toDouble().toStringAsFixed(0)}) from your active debt portfolio?',
+          style: TextStyle(color: AppColors.textSecondary(context)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.expenseRed,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(96, 40),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) {
+      await ApiService.deleteLoan(loan['id'].toString());
+      _loadLoans();
+    }
+  }
+
+  void _showLoanModal({Map<String, dynamic>? existing}) {
+    final isEdit = existing != null;
+    final typeController = TextEditingController(
+      text: isEdit ? (existing['loan_type'] ?? '').toString() : 'PTPTN Study Loan',
+    );
+    final principalController = TextEditingController(
+      text: isEdit ? (existing['principal_amount'] as num).toString() : '',
+    );
+    final rateController = TextEditingController(
+      text: isEdit ? (existing['interest_rate'] as num).toString() : '1.0',
+    );
+    final minPayController = TextEditingController(
+      text: isEdit ? (existing['minimum_payment'] as num? ?? 0).toString() : '',
+    );
+    final monthsController = TextEditingController(
+      text: isEdit ? (existing['remaining_months'] ?? 60).toString() : '120',
+    );
     final formKey = GlobalKey<FormState>();
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: AppColors.card(context),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
         return Padding(
           padding: EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 24,
+            left: 20,
+            right: 20,
+            top: 20,
             bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
           ),
           child: Form(
@@ -75,38 +127,59 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Add New Loan Profile',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border(ctx),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      ActionChip(
-                        label: const Text('PTPTN (1%)'),
-                        onPressed: () {
-                          typeController.text = 'PTPTN Study Loan';
-                          rateController.text = '1.0';
-                        },
-                      ),
-                      ActionChip(
-                        label: const Text('Car Loan (3.5%)'),
-                        onPressed: () {
-                          typeController.text = 'Car Hire Purchase';
-                          rateController.text = '3.5';
-                        },
-                      ),
-                      ActionChip(
-                        label: const Text('Credit Card (18%)'),
-                        onPressed: () {
-                          typeController.text = 'Credit Card';
-                          rateController.text = '18.0';
-                        },
-                      ),
-                    ],
+                  const SizedBox(height: 16),
+                  Text(
+                    isEdit ? 'Edit Loan Profile' : 'Add Loan Profile',
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary(ctx),
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  if (!isEdit) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ActionChip(
+                          label: const Text('PTPTN (1%)'),
+                          onPressed: () {
+                            typeController.text = 'PTPTN Study Loan';
+                            rateController.text = '1.0';
+                            monthsController.text = '120';
+                          },
+                        ),
+                        ActionChip(
+                          label: const Text('Car Loan (3.5%)'),
+                          onPressed: () {
+                            typeController.text = 'Car Hire Purchase';
+                            rateController.text = '3.5';
+                            monthsController.text = '60';
+                          },
+                        ),
+                        ActionChip(
+                          label: const Text('Credit Card (18%)'),
+                          onPressed: () {
+                            typeController.text = 'Credit Card Balance';
+                            rateController.text = '18.0';
+                            monthsController.text = '24';
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 14),
                   TextFormField(
                     controller: typeController,
                     decoration: const InputDecoration(
@@ -114,7 +187,7 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                       prefixIcon: Icon(Icons.account_balance_outlined),
                     ),
                     validator: (v) => (v == null || v.trim().isEmpty)
-                        ? 'Enter loan type'
+                        ? 'Enter loan name'
                         : null,
                   ),
                   const SizedBox(height: 12),
@@ -123,28 +196,34 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                       Expanded(
                         child: TextFormField(
                           controller: principalController,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(
-                            labelText: 'Balance Owed (RM)',
+                            labelText: 'Balance (RM)',
                             hintText: '15000',
                           ),
-                          validator: (v) => (double.tryParse(v ?? '') ?? 0) <= 0
-                              ? 'Valid RM > 0'
-                              : null,
+                          validator: (v) =>
+                              (double.tryParse(v ?? '') ?? 0) <= 0
+                                  ? 'RM > 0'
+                                  : null,
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: TextFormField(
                           controller: rateController,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(
-                            labelText: 'Interest APR (%)',
+                            labelText: 'APR (%)',
                             hintText: '3.5',
                           ),
-                          validator: (v) => (double.tryParse(v ?? '') ?? -1) < 0
-                              ? 'Valid % >= 0'
-                              : null,
+                          validator: (v) =>
+                              (double.tryParse(v ?? '') ?? -1) < 0
+                                  ? '% >= 0'
+                                  : null,
                         ),
                       ),
                     ],
@@ -155,14 +234,17 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                       Expanded(
                         child: TextFormField(
                           controller: minPayController,
-                          keyboardType: TextInputType.number,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
                           decoration: const InputDecoration(
-                            labelText: 'Min Monthly (RM)',
+                            labelText: 'Min / mth (RM)',
                             hintText: '200',
                           ),
-                          validator: (v) => (double.tryParse(v ?? '') ?? 0) <= 0
-                              ? 'Valid RM > 0'
-                              : null,
+                          validator: (v) =>
+                              (double.tryParse(v ?? '') ?? 0) <= 0
+                                  ? 'RM > 0'
+                                  : null,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -171,12 +253,13 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                           controller: monthsController,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
-                            labelText: 'Months Left',
+                            labelText: 'Remaining (mth)',
                             hintText: '60',
                           ),
-                          validator: (v) => (int.tryParse(v ?? '') ?? 0) <= 0
-                              ? 'Valid > 0'
-                              : null,
+                          validator: (v) =>
+                              (int.tryParse(v ?? '') ?? 0) <= 0
+                                  ? 'mth > 0'
+                                  : null,
                         ),
                       ),
                     ],
@@ -184,22 +267,36 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                   const SizedBox(height: 20),
                   ElevatedButton(
                     onPressed: () async {
-                      if (formKey.currentState!.validate()) {
-                        await ApiService.addLoan(
-                          loanType: typeController.text.trim(),
-                          principalAmount: double.parse(
-                            principalController.text,
-                          ),
-                          interestRate: double.parse(rateController.text),
-                          minimumPayment: double.parse(minPayController.text),
-                          remainingMonths: int.parse(monthsController.text),
+                      if (!formKey.currentState!.validate()) return;
+                      final loanType = typeController.text.trim();
+                      final principal = double.parse(principalController.text);
+                      final rate = double.parse(rateController.text);
+                      final minPay = double.parse(minPayController.text);
+                      final months = int.parse(monthsController.text);
+
+                      if (isEdit) {
+                        await ApiService.updateLoan(
+                          id: existing['id'].toString(),
+                          loanType: loanType,
+                          principalAmount: principal,
+                          interestRate: rate,
+                          minimumPayment: minPay,
+                          remainingMonths: months,
                         );
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        _loadLoans();
+                      } else {
+                        await ApiService.addLoan(
+                          loanType: loanType,
+                          principalAmount: principal,
+                          interestRate: rate,
+                          minimumPayment: minPay,
+                          remainingMonths: months,
+                        );
                       }
+                      if (!ctx.mounted) return;
+                      Navigator.of(ctx).pop();
+                      _loadLoans();
                     },
-                    child: const Text('Save Loan Profile'),
+                    child: Text(isEdit ? 'Update Loan' : 'Save Loan Profile'),
                   ),
                 ],
               ),
@@ -212,85 +309,331 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        onPressed: _showAddLoanModal,
-        icon: const Icon(Icons.add),
-        label: const Text('Add Loan'),
-      ),
-      body: _isLoading
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return SafeArea(
+      child: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _loadLoans,
+              color: AppColors.primary,
               child: ListView(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
                 children: [
-                  // 1. Total Debt Overview Card
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        children: [
-                          const Text(
-                            'Total Active Debt Portfolio',
-                            style: TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 14,
-                            ),
+                  // Header with icon-only circular '+' button
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Loan Manager',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary(context),
+                        ),
+                      ),
+                      Material(
+                        color: AppColors.primary,
+                        shape: const CircleBorder(),
+                        elevation: 3,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => _showLoanModal(),
+                          child: const SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(Icons.add, color: Colors.white, size: 22),
                           ),
-                          const SizedBox(height: 6),
-                          Text(
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Box 1: Teal Gradient Total Active Debt Hero Card
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.heroGradient,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.25),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Total Active Debt',
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
                             'RM ${_totalDebt.toStringAsFixed(2)}',
                             style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: -0.5,
                             ),
                           ),
-                          const Divider(
-                            height: 28,
-                            color: AppColors.surfaceLight,
-                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Active Accounts',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${_loans.length} Loans',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Monthly Minimum',
+                                      style: TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        'RM ${_totalMonthlyMinimum.toStringAsFixed(0)} / mth',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+
+                  Text(
+                    'Active Loan Accounts',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textPrimary(context),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  if (_loans.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.border(context)),
+                      ),
+                      child: Text(
+                        'No active loans yet. Tap + above to add a loan profile.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary(context)),
+                      ),
+                    ),
+
+                  ..._loans.map((loan) {
+                    final rate = (loan['interest_rate'] as num).toDouble();
+                    final principal =
+                        (loan['principal_amount'] as num).toDouble();
+                    final minPay =
+                        (loan['minimum_payment'] as num? ?? 0).toDouble();
+                    final months = (loan['remaining_months'] ?? 0) as int;
+                    final badgeColor = _rateColor(rate);
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.card(context),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: AppColors.border(context)),
+                        boxShadow: isDark
+                            ? []
+                            : [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.03),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
-                              Column(
-                                children: [
-                                  const Text(
-                                    'Active Accounts',
-                                    style: TextStyle(
-                                      color: AppColors.textSecondary,
-                                      fontSize: 13,
-                                    ),
+                              Expanded(
+                                child: Text(
+                                  (loan['loan_type'] ?? 'Loan').toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textPrimary(context),
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${_loans.length} Loans',
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                    ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: badgeColor.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  '${rate.toStringAsFixed(1)}% APR',
+                                  style: TextStyle(
+                                    color: badgeColor,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 11.5,
                                   ),
-                                ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              // '+' Edit icon beside Trash icon
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => _showLoanModal(existing: loan),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    Icons.add_circle_outline,
+                                    size: 19,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => _confirmDeleteLoan(loan),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    Icons.delete_outline,
+                                    size: 19,
+                                    color: AppColors.textSecondary(context),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Principal Balance',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary(context),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(
+                                        'RM ${principal.toStringAsFixed(2)}',
+                                        style: TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.textPrimary(context),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                               Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  const Text(
-                                    'Required Monthly Minimum',
+                                  Text(
+                                    'Min: RM ${minPay.toStringAsFixed(0)} / mth',
                                     style: TextStyle(
-                                      color: AppColors.textSecondary,
                                       fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textPrimary(context),
                                     ),
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 2),
                                   Text(
-                                    'RM ${_totalMonthlyMinimum.toStringAsFixed(2)} / mo',
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.warningOrange,
+                                    '$months mth left',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppColors.textSecondary(context),
                                     ),
                                   ),
                                 ],
@@ -299,138 +642,8 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-
-                  const Text(
-                    'Your Active Loans',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-
-                  if (_loans.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24.0),
-                      child: Text(
-                        'No active loans! Tap + Add Loan to add a debt profile.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textMuted),
-                      ),
-                    ),
-
-                  // 2. Loan Cards List
-                  ..._loans.map((loan) {
-                    final rate = (loan['interest_rate'] as num).toDouble();
-                    final principal = (loan['principal_amount'] as num)
-                        .toDouble();
-                    final minPay = (loan['minimum_payment'] as num).toDouble();
-                    final months = loan['remaining_months'] ?? 0;
-                    final badgeColor = _rateColor(rate);
-
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    loan['loan_type'] ?? 'Loan',
-                                    style: const TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: badgeColor.withValues(alpha: 0.18),
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(color: badgeColor),
-                                  ),
-                                  child: Text(
-                                    '${rate.toStringAsFixed(1)}% APR',
-                                    style: TextStyle(
-                                      color: badgeColor,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  icon: const Icon(
-                                    Icons.delete_outline,
-                                    color: AppColors.textMuted,
-                                    size: 20,
-                                  ),
-                                  onPressed: () async {
-                                    await ApiService.deleteLoan(
-                                      loan['id'].toString(),
-                                    );
-                                    _loadLoans();
-                                  },
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Principal Balance',
-                                      style: TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      'RM ${principal.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      'Min: RM ${minPay.toStringAsFixed(0)} / mo',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    Text(
-                                      '$months months remaining',
-                                      style: const TextStyle(
-                                        color: AppColors.textSecondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
                     );
                   }),
-                  const SizedBox(height: 80),
                 ],
               ),
             ),

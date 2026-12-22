@@ -13,6 +13,7 @@ class Income(BaseModel):
     amount: float = Field(..., gt=0, description="Amount must be greater than 0")
     date: str
     is_recurring: bool = False
+    frequency: str = Field(default="monthly", description="monthly | weekly | daily")
 
 #2. Add Income endpoint
 @router.post("/")

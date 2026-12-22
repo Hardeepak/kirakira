@@ -13,6 +13,7 @@ class Expenses(BaseModel):
     amount: float = Field(..., gt=0, description="Amount must be greater than 0")
     date: str
     is_recurring: bool = False
+    frequency: str = Field(default="monthly", description="monthly | weekly | daily")
 
 @router.post("/")
 def add_expense(expense: Expenses, token: dict = Depends(verify_token)):
