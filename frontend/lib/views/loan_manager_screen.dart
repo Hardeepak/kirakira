@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
 import '../services/api_service.dart';
+import '../widgets/coach_guide_overlay.dart';
 
 class LoanManagerScreen extends StatefulWidget {
   final VoidCallback? onOpenAiPlan;
@@ -36,6 +37,17 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
   double get _totalDebt => _loans.fold(
         0.0,
         (sum, item) => sum + (item['principal_amount'] as num).toDouble(),
+      );
+
+  double get _totalBalanceToPay => _loans.fold(
+        0.0,
+        (sum, item) =>
+            sum +
+            ApiService.computeTotalPayable(
+              principal: (item['principal_amount'] as num).toDouble(),
+              apr: (item['interest_rate'] as num).toDouble(),
+              months: (item['remaining_months'] ?? 0) as int,
+            ),
       );
 
   double get _totalMonthlyMinimum => _loans.fold(
@@ -336,20 +348,20 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final appState = context.watch<AppStateNotifier>();
 
     return SafeArea(
       child: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadLoans,
-              color: AppColors.primary,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 110),
-                children: [
-                  // Header with icon-only circular '+' button
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          : Stack(
+              children: [
+                RefreshIndicator(
+                  onRefresh: _loadLoans,
+                  color: AppColors.primary,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
                     children: [
+                      // Clean Header ('+' moved to comfortable floating bottom-right)
                       Text(
                         'Loan Manager',
                         style: TextStyle(
@@ -358,63 +370,56 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                           color: AppColors.textPrimary(context),
                         ),
                       ),
-                      Material(
-                        color: AppColors.primary,
-                        shape: const CircleBorder(),
-                        elevation: 3,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () => _showLoanModal(),
-                          child: const SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: Icon(Icons.add, color: Colors.white, size: 22),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
+                      const SizedBox(height: 16),
 
-                  // Box 1: Teal Gradient Total Active Debt Hero Card
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      gradient: AppColors.heroGradient,
-                      borderRadius: BorderRadius.circular(22),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.25),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Total Active Debt',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'RM ${_totalDebt.toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              letterSpacing: -0.5,
+                      // Box 1: Dark Slate-Teal Total Balance to Pay (incl. Interest) Hero Card
+                      Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          gradient: AppColors.heroGradient,
+                          borderRadius: BorderRadius.circular(22),
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.25),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
                             ),
-                          ),
+                          ],
                         ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Total Balance to Pay (incl. Interest)',
+                              style: TextStyle(
+                                color: Color(0xFFE2E8F0),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'RM ${_totalBalanceToPay.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                  letterSpacing: -0.5,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Principal Balance: RM ${_totalDebt.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                color: Color(0xFF99F6E4),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                         const SizedBox(height: 16),
                         Row(
                           children: [
@@ -528,6 +533,11 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                     final minPay =
                         (loan['minimum_payment'] as num? ?? 0).toDouble();
                     final months = (loan['remaining_months'] ?? 0) as int;
+                    final balanceToPay = ApiService.computeTotalPayable(
+                      principal: principal,
+                      apr: rate,
+                      months: months,
+                    );
                     final badgeColor = _rateColor(rate);
 
                     return Container(
@@ -621,9 +631,10 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Principal Balance',
+                                      'Balance to Pay',
                                       style: TextStyle(
                                         fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
                                         color: AppColors.textSecondary(context),
                                       ),
                                     ),
@@ -632,12 +643,20 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                                       fit: BoxFit.scaleDown,
                                       alignment: Alignment.centerLeft,
                                       child: Text(
-                                        'RM ${principal.toStringAsFixed(2)}',
+                                        'RM ${balanceToPay.toStringAsFixed(2)}',
                                         style: TextStyle(
                                           fontSize: 19,
                                           fontWeight: FontWeight.w800,
                                           color: AppColors.textPrimary(context),
                                         ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Principal: RM ${principal.toStringAsFixed(2)}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: AppColors.textSecondary(context),
                                       ),
                                     ),
                                   ],
@@ -673,6 +692,46 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                 ],
               ),
             ),
+
+            // Floating Bottom-Right '+' Button (Comfortable thumb reach above bottom bar)
+            Positioned(
+              right: 18,
+              bottom: 36,
+              child: GestureDetector(
+                onTap: () => _showLoanModal(),
+                child: Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: AppColors.heroGradient,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.38),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(Icons.add, color: Colors.white, size: 26),
+                ),
+              ),
+            ),
+
+            // TnG-STYLE ON-PAGE SPOTLIGHT GUIDE (STEP 1: LOANS — POINTS AT FLOATING '+')
+            if (appState.showCoachMarks && appState.coachStep == 1)
+              CoachGuideOverlay(
+                stepIndex: 1,
+                title: 'Add Your Loans',
+                description:
+                    'Tap + below to add PTPTN, car loans, or credit cards so AI can plan your payoff.',
+                actionLabel: 'Next ›',
+                anchor: CoachAnchor.bottomRightFab,
+                onSkip: appState.dismissCoachTour,
+                onNext: appState.nextCoachStep,
+              ),
+          ],
+        ),
     );
   }
 }

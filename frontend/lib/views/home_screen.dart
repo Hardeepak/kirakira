@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
 import '../services/api_service.dart';
+import '../widgets/coach_guide_overlay.dart';
 
 class HomeScreen extends StatefulWidget {
   final VoidCallback onOpenAiPlan;
@@ -15,8 +16,6 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = true;
-  double _totalIncome = 0;
-  double _totalExpenses = 0;
   double _totalDebt = 0;
   double _savings = 0;
   int _baselineMonths = 0;
@@ -99,7 +98,9 @@ class _HomeScreenState extends State<HomeScreen> {
         (debtAlloc > 0 && debt > 0) ? (debt / debtAlloc).ceil() : baseM;
     final savedM = (baseM - accelM).clamp(0, baseM);
 
-    // Build 5-month performance trajectory grounded in user's current figures
+    // Build performance data strictly matching user portfolio:
+    // - Demo account (225220@student.upm.edu.my): full 5-month trajectory for FYP viva
+    // - All other / new users: ONLY the actual month(s) they have logged data for!
     const monthNames = [
       'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
       'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -107,27 +108,65 @@ class _HomeScreenState extends State<HomeScreen> {
     final now = DateTime.now();
     final monthlyPaid = debtAlloc > 0 ? debtAlloc : minPay;
     final monthlySave = defaultSaving;
+    final isDemoAccount =
+        ApiService.currentUserEmail.trim().toLowerCase() ==
+            '225220@student.upm.edu.my';
 
-    final perf = List.generate(5, (i) {
-      final offset = i - 4; // -4, -3, -2, -1, 0 (current)
-      final idx = (now.month - 1 + offset) % 12;
-      final mLabel = monthNames[idx < 0 ? idx + 12 : idx];
-      final factor = 0.72 + (i * 0.07);
-      final paidM = monthlyPaid * factor;
-      final saveM = monthlySave * factor;
-      final debtM = debt + ((4 - i) * monthlyPaid * 0.9);
-      return _MonthPerf(
-        month: mLabel,
-        debtBalance: debtM,
-        paid: paidM,
-        saving: saveM,
-      );
-    });
+    final List<_MonthPerf> perf;
+    if (isDemoAccount) {
+      perf = List.generate(5, (i) {
+        final offset = i - 4; // -4, -3, -2, -1, 0 (current)
+        final idx = (now.month - 1 + offset) % 12;
+        final mLabel = monthNames[idx < 0 ? idx + 12 : idx];
+        final factor = 0.72 + (i * 0.07);
+        final paidM = monthlyPaid * factor;
+        final saveM = monthlySave * factor;
+        final debtM = debt + ((4 - i) * monthlyPaid * 0.9);
+        return _MonthPerf(
+          month: mLabel,
+          debtBalance: debtM,
+          paid: paidM,
+          saving: saveM,
+        );
+      });
+    } else if (incomes.isEmpty && expenses.isEmpty && loans.isEmpty) {
+      perf = [];
+    } else {
+      // Collect actual unique YYYY-MM months present in user's logged transactions (or current month if only loans exist)
+      final Set<String> monthKeys = {};
+      for (final item in [...incomes, ...expenses]) {
+        final raw = (item['date'] ?? '').toString();
+        if (raw.length >= 7) {
+          monthKeys.add(raw.substring(0, 7));
+        }
+      }
+      if (monthKeys.isEmpty) {
+        monthKeys.add(
+          '${now.year}-${now.month.toString().padLeft(2, '0')}',
+        );
+      }
+      final sortedKeys = monthKeys.toList()..sort();
+      final recentKeys = sortedKeys.length > 5
+          ? sortedKeys.sublist(sortedKeys.length - 5)
+          : sortedKeys;
+
+      perf = List.generate(recentKeys.length, (i) {
+        final parts = recentKeys[i].split('-');
+        final mNum = (parts.length >= 2 ? int.tryParse(parts[1]) : null) ??
+            now.month;
+        final mLabel = monthNames[(mNum - 1).clamp(0, 11)];
+        final isLatest = i == recentKeys.length - 1;
+        return _MonthPerf(
+          month: mLabel,
+          debtBalance: isLatest ? debt : debt + ((recentKeys.length - 1 - i) * monthlyPaid),
+          paid: monthlyPaid,
+          saving: monthlySave,
+        );
+      });
+    }
 
     if (!mounted) return;
     setState(() {
-      _totalIncome = inc;
-      _totalExpenses = exp;
       _totalDebt = debt;
       _savings = defaultSaving;
       _baselineMonths = baseM;
@@ -167,115 +206,101 @@ class _HomeScreenState extends State<HomeScreen> {
         : 0.0;
     final totalSaved5m = _perfData.fold(0.0, (s, p) => s + p.saving);
 
-    return Stack(
-      children: [
-        RefreshIndicator(
-          onRefresh: _loadData,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-            children: [
-              // Clean Greeting Header (No emoji, no top-right avatar badge)
-              Text(
-                _greeting(),
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary(context),
+    return SafeArea(
+      child: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _loadData,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 18, 18, 28),
+              children: [
+                // Clean Greeting Header (Well below phone notification bar + crisp contrast)
+                Text(
+                  _greeting(),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                ApiService.currentUserName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary(context),
+                const SizedBox(height: 2),
+                Text(
+                  ApiService.currentUserName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary(context),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
+                const SizedBox(height: 16),
 
-              // BOX 1: SAVINGS HERO CARD (Income - Expenses - Debt Allocation)
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: AppColors.heroGradient,
-                  borderRadius: BorderRadius.circular(24),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppColors.primary.withValues(alpha: 0.25),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Savings',
-                          style: TextStyle(
-                            color: Colors.white70,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            _monthYearLabel(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
+                // BOX 1: CLEAN SAVINGS HERO CARD (NO INCOME & EXPENSES PILLS)
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.heroGradient,
+                    borderRadius: BorderRadius.circular(24),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.primary.withValues(alpha: 0.25),
+                        blurRadius: 16,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Savings',
+                            style: TextStyle(
+                              color: Color(0xFFE2E8F0),
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'RM ${_savings.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 32,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              _monthYearLabel(),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildGlassPill(
-                            label: 'Income',
-                            value: 'RM ${_totalIncome.toStringAsFixed(0)}',
-                            arrow: '↗',
+                      const SizedBox(height: 10),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'RM ${_savings.toStringAsFixed(0)}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildGlassPill(
-                            label: 'Expenses',
-                            value: 'RM ${_totalExpenses.toStringAsFixed(0)}',
-                            arrow: '↘',
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
               const SizedBox(height: 16),
 
               // BOX 2: DEBT-FREE TIMELINE CARD
@@ -468,10 +493,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              '5 Months',
+                              _perfData.isEmpty
+                                  ? 'No Data'
+                                  : '${_perfData.length} ${_perfData.length == 1 ? 'Month' : 'Months'}',
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
                                 color: AppColors.textSecondary(context),
                               ),
                             ),
@@ -564,48 +591,69 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                       const SizedBox(height: 14),
 
-                      // Interactive Bar + Line Combo Chart (Overflow-Proof)
-                      SizedBox(
-                        height: 165,
-                        child: LayoutBuilder(
-                          builder: (ctx, constraints) {
-                            return Stack(
-                              children: [
-                                CustomPaint(
-                                  size: Size(
-                                    constraints.maxWidth,
-                                    constraints.maxHeight,
+                      // Interactive Bar + Line Combo Chart (or clean empty prompt for brand new user)
+                      if (_perfData.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 28,
+                            horizontal: 16,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.bg(context),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            'Add your income, expenses & loans in Tracker and Loans to start tracking your monthly progress.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.textSecondary(context),
+                            ),
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          height: 165,
+                          child: LayoutBuilder(
+                            builder: (ctx, constraints) {
+                              return Stack(
+                                children: [
+                                  CustomPaint(
+                                    size: Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    ),
+                                    painter: _ComboChartPainter(
+                                      data: _perfData,
+                                      selectedIndex: _selectedBarIndex,
+                                      gridColor: AppColors.border(context),
+                                      labelColor: AppColors.textSecondary(context),
+                                    ),
                                   ),
-                                  painter: _ComboChartPainter(
-                                    data: _perfData,
-                                    selectedIndex: _selectedBarIndex,
-                                    gridColor: AppColors.border(context),
-                                    labelColor: AppColors.textSecondary(context),
+                                  Row(
+                                    children: List.generate(_perfData.length, (i) {
+                                      return Expanded(
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () {
+                                            setState(() {
+                                              _selectedBarIndex =
+                                                  _selectedBarIndex == i
+                                                      ? null
+                                                      : i;
+                                            });
+                                          },
+                                          child: const SizedBox.expand(),
+                                        ),
+                                      );
+                                    }),
                                   ),
-                                ),
-                                Row(
-                                  children: List.generate(_perfData.length, (i) {
-                                    return Expanded(
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () {
-                                          setState(() {
-                                            _selectedBarIndex =
-                                                _selectedBarIndex == i
-                                                    ? null
-                                                    : i;
-                                          });
-                                        },
-                                        child: const SizedBox.expand(),
-                                      ),
-                                    );
-                                  }),
-                                ),
-                              ],
-                            );
-                          },
+                                ],
+                              );
+                            },
+                          ),
                         ),
-                      ),
                       const SizedBox(height: 10),
 
                       // Legend
@@ -627,53 +675,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
 
-        // TnG-STYLE ON-PAGE SPOTLIGHT COACH MARK (STEP 0: HOME)
-        if (appState.showCoachMarks && appState.coachStep == 0)
-          _buildCoachOverlay(
-            context: context,
-            stepBadge: 'Home Guide • 1/3',
-            title: 'Tap Any Bar to Inspect',
-            description:
-                'Tap any month bar on the Performance Tracker to see exact Debt, Paid & Saving figures for that month!',
-            nextLabel: 'Next: Tracker ›',
-            onSkip: appState.dismissCoachTour,
-            onNext: appState.nextCoachStep,
-          ),
-      ],
-    );
-  }
-
-  Widget _buildGlassPill({
-    required String label,
-    required String value,
-    required String arrow,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '$arrow $label',
-            style: const TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          const SizedBox(height: 3),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-              ),
+          // TnG-STYLE ON-PAGE SPOTLIGHT COACH MARK (FINAL STEP 3: HOME)
+          if (appState.showCoachMarks && appState.coachStep == 3)
+            CoachGuideOverlay(
+              stepIndex: 3,
+              title: 'Tap Any Bar',
+              description:
+                  'Tap a month bar below to check your debt, payments, and savings.',
+              actionLabel: 'Got It ✓',
+              anchor: CoachAnchor.lowerCenterChart,
+              onSkip: appState.dismissCoachTour,
+              onNext: appState.nextCoachStep,
             ),
-          ),
         ],
       ),
     );
@@ -725,91 +738,11 @@ class _HomeScreenState extends State<HomeScreen> {
           label,
           style: TextStyle(
             fontSize: 12,
+            fontWeight: FontWeight.w600,
             color: AppColors.textSecondary(context),
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildCoachOverlay({
-    required BuildContext context,
-    required String stepBadge,
-    required String title,
-    required String description,
-    required String nextLabel,
-    required VoidCallback onSkip,
-    required VoidCallback onNext,
-  }) {
-    return Positioned.fill(
-      child: Container(
-        color: const Color(0xAA0F172A),
-        padding: const EdgeInsets.all(24),
-        alignment: Alignment.center,
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.card(context),
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: AppColors.primaryLight, width: 2),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      stepBadge,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  TextButton(onPressed: onSkip, child: const Text('Skip')),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.textPrimary(context),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppColors.textSecondary(context),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Align(
-                alignment: Alignment.centerRight,
-                child: ElevatedButton(
-                  onPressed: onNext,
-                  child: Text(nextLabel),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

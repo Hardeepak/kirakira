@@ -51,19 +51,32 @@ class _AuthScreenState extends State<AuthScreen> {
         appState.setDarkMode(ApiService.currentDarkMode);
         appState.setPaymentReminders(ApiService.currentPaymentReminders);
         appState.setReminderDay(ApiService.currentReminderDay);
+        appState.setCheckinReminders(ApiService.currentCheckinReminders);
+        appState.setCheckinDay(ApiService.currentCheckinDay);
+
         if (ApiService.currentPaymentReminders) {
           NotificationService.scheduleMonthlyPaymentReminder(
             dayOfMonth: ApiService.currentReminderDay,
           );
         }
+        if (ApiService.currentCheckinReminders) {
+          NotificationService.scheduleMonthlyCheckinReminder(
+            dayOfMonth: ApiService.currentCheckinDay,
+          );
+        }
 
-        // Show first-time TnG on-page guide automatically for brand new registrations
+        // New user registration lands on Tracker -> Loans -> AI Engine -> Home with guide!
+        // Returning sign-ins land directly on Home.
         if (!_isLogin) {
           appState.startCoachTour();
+        } else {
+          appState.dismissCoachTour();
         }
 
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const MainShell()),
+          MaterialPageRoute(
+            builder: (_) => MainShell(initialIndex: _isLogin ? 0 : 1),
+          ),
         );
       }
     }

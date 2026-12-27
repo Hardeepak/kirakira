@@ -72,19 +72,46 @@ def _build_wealth_suggestion(saving_amt: float, is_high_risk: bool) -> dict:
         return {
             "emergency_fund": 0.0,
             "investment": 0.0,
+            "emergency_pct": 0,
+            "investment_pct": 0,
+            "summary": "Aggressive debt payoff mode is active:",
+            "bullets": [
+                {"label": "0% : RM 0", "detail": "All surplus is directed toward clearing high-APR debt."},
+                {"label": "AI Tip", "detail": "Consider keeping at least RM 200 aside for sudden emergencies."},
+            ],
             "message": "Aggressive debt payoff mode active. Consider keeping at least RM 200 aside for sudden emergencies."
         }
     if saving_amt < 300 or is_high_risk:
+        amt = round(saving_amt, 2)
+        reason = (
+            "Your AI risk profile recommends strengthening your safety buffer first:"
+            if is_high_risk
+            else "Build your emergency cushion first before investing:"
+        )
         return {
-            "emergency_fund": round(saving_amt, 2),
+            "emergency_fund": amt,
             "investment": 0.0,
-            "message": f"Keep 100% (RM {saving_amt:.0f}) in your Emergency Fund first to build a safe 3-month buffer while clearing high-interest debt."
+            "emergency_pct": 100,
+            "investment_pct": 0,
+            "summary": reason,
+            "bullets": [
+                {"label": f"100% : RM {amt:.0f}", "detail": "Emergency Fund (3-month safety buffer)"},
+                {"label": "0% : RM 0", "detail": "Hold investing until buffer & risk improve"},
+            ],
+            "message": f"Keep 100% (RM {amt:.0f}) in your Emergency Fund first to build a safe 3-month buffer while clearing high-interest debt."
         }
     emergency = round(saving_amt * 0.70, 2)
     invest = round(saving_amt - emergency, 2)
     return {
         "emergency_fund": emergency,
         "investment": invest,
+        "emergency_pct": 70,
+        "investment_pct": 30,
+        "summary": f"Based on your AI risk profile, split your RM {saving_amt:.0f} savings:",
+        "bullets": [
+            {"label": f"70% : RM {emergency:.0f}", "detail": "Emergency Fund (3-month safety buffer)"},
+            {"label": f"30% : RM {invest:.0f}", "detail": "Low-Risk Investment (ASB / Tabung Haji / Versa ~4.5% p.a.)"},
+        ],
         "message": f"Keep RM {emergency:.0f} (70%) in your Emergency Fund and allocate RM {invest:.0f} (30%) to low-risk investments (ASB / Tabung Haji / Versa ~4.5% p.a.) to grow passive returns."
     }
 

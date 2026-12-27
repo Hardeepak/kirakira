@@ -9,15 +9,23 @@ import 'loan_manager_screen.dart';
 import 'profile_screen.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  final int initialIndex;
+
+  const MainShell({super.key, this.initialIndex = 0});
 
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
-  int _selectedIndex = 0;
+  late int _selectedIndex;
   int _lastCoachStep = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = widget.initialIndex;
+  }
 
   void _selectTab(int index) {
     if (_selectedIndex == index) return;
@@ -31,7 +39,7 @@ class _MainShellState extends State<MainShell> {
       case 1:
         return TrackerScreen(onOpenAiPlan: () => _selectTab(2));
       case 2:
-        return const AiEngineScreen();
+        return AiEngineScreen(onOpenTracker: () => _selectTab(1));
       case 3:
         return LoanManagerScreen(onOpenAiPlan: () => _selectTab(2));
       case 4:
@@ -46,12 +54,27 @@ class _MainShellState extends State<MainShell> {
     final appState = context.watch<AppStateNotifier>();
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // Auto-navigate tabs as user steps through TnG-style on-page guide (0=Home, 1=Tracker, 2=AI Engine)
+    // Auto-navigate tabs as user steps through Onboarding / App Guide:
+    // 0 = Tracker (tab 1) -> 1 = Loans (tab 3) -> 2 = AI Engine (tab 2) -> 3 = Home (tab 0)
+    int tabForCoachStep(int step) {
+      switch (step) {
+        case 0:
+          return 1; // Tracker
+        case 1:
+          return 3; // Loans
+        case 2:
+          return 2; // AI Engine
+        default:
+          return 0; // Home
+      }
+    }
+
     if (appState.showCoachMarks && appState.coachStep != _lastCoachStep) {
       _lastCoachStep = appState.coachStep;
+      final targetTab = tabForCoachStep(appState.coachStep);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _selectedIndex != appState.coachStep) {
-          setState(() => _selectedIndex = appState.coachStep);
+        if (mounted && _selectedIndex != targetTab) {
+          setState(() => _selectedIndex = targetTab);
         }
       });
     } else if (!appState.showCoachMarks) {

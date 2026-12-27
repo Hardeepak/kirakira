@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
 import '../services/api_service.dart';
+import '../widgets/coach_guide_overlay.dart';
 
 class TrackerScreen extends StatefulWidget {
   final VoidCallback? onOpenAiPlan;
@@ -364,43 +365,24 @@ class _TrackerScreenState extends State<TrackerScreen> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Stack(
-      children: [
-        RefreshIndicator(
-          onRefresh: _loadData,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-            children: [
-              // Header with circular '+' icon button (no text)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Tracker',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary(context),
-                    ),
+    return SafeArea(
+      child: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _loadData,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 120),
+              children: [
+                // Clean Header ('+' moved to comfortable floating bottom-right)
+                Text(
+                  'Tracker',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary(context),
                   ),
-                  InkWell(
-                    onTap: () => _showTransactionModal(),
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [AppColors.primaryLight, AppColors.primary],
-                        ),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.add, color: Colors.white, size: 22),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+                ),
+                const SizedBox(height: 16),
 
               // BOX 1: 3-COLOR CIRCULAR ALLOCATION RING (Red=Expenses, Blue=Debt Pay, Green=Saving)
               Card(
@@ -557,82 +539,45 @@ class _TrackerScreenState extends State<TrackerScreen> {
           ),
         ),
 
-        // TnG-STYLE ON-PAGE SPOTLIGHT GUIDE (STEP 1: TRACKER)
-        if (appState.showCoachMarks && appState.coachStep == 1)
-          Positioned.fill(
-            child: Container(
-              color: const Color(0xAA0F172A),
-              padding: const EdgeInsets.all(24),
-              alignment: Alignment.center,
+          // Floating Bottom-Right '+' Button (Comfortable thumb reach above bottom bar)
+          Positioned(
+            right: 18,
+            bottom: 36,
+            child: GestureDetector(
+              onTap: () => _showTransactionModal(),
               child: Container(
-                padding: const EdgeInsets.all(20),
+                width: 54,
+                height: 54,
                 decoration: BoxDecoration(
-                  color: AppColors.card(context),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: AppColors.primaryLight, width: 2),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text(
-                            'Tracker Guide • 2/3',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: appState.dismissCoachTour,
-                          child: const Text('Skip'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Add, Recurring & Quick Edit',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.textPrimary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Tap + at the top right to add Income or Expenses with Monthly/Weekly/Daily recurring options, or tap + beside any item to adjust it!',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary(context),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: ElevatedButton(
-                        onPressed: appState.nextCoachStep,
-                        child: const Text('Next: AI Engine ›'),
-                      ),
+                  shape: BoxShape.circle,
+                  gradient: AppColors.heroGradient,
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.38),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
                     ),
                   ],
                 ),
+                child: const Icon(Icons.add, color: Colors.white, size: 26),
               ),
             ),
           ),
-      ],
+
+          // TnG-STYLE ON-PAGE SPOTLIGHT GUIDE (STEP 0: TRACKER — POINTS AT FLOATING '+')
+          if (appState.showCoachMarks && appState.coachStep == 0)
+            CoachGuideOverlay(
+              stepIndex: 0,
+              title: 'Add a Transaction',
+              description:
+                  'Tap + below to add income or expenses, or tap + beside any item to edit it.',
+              actionLabel: 'Next ›',
+              anchor: CoachAnchor.bottomRightFab,
+              onSkip: appState.dismissCoachTour,
+              onNext: appState.nextCoachStep,
+            ),
+        ],
+      ),
     );
   }
 

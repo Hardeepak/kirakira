@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
@@ -28,12 +29,30 @@ class ApiService {
   static bool currentDarkMode = false;
   static bool currentPaymentReminders = true;
   static int currentReminderDay = 5;
+  static bool currentCheckinReminders = true;
+  static int currentCheckinDay = 1;
   static double? lastExecutedSaving;
   static double? lastExecutedDebtPay;
 
   static void clearExecutedSnapshot() {
     lastExecutedSaving = null;
     lastExecutedDebtPay = null;
+  }
+
+  /// Exact reducing-balance total remaining payable (Principal + Interest)
+  static double computeTotalPayable({
+    required double principal,
+    required double apr,
+    required int months,
+  }) {
+    if (principal <= 0) return 0.0;
+    if (apr <= 0 || months <= 0) return principal;
+    final r = (apr / 100.0) / 12.0;
+    final factor = math.pow(1.0 + r, months).toDouble();
+    if (factor <= 1.0) return principal;
+    final monthlyPmt = principal * (r * factor) / (factor - 1.0);
+    final total = monthlyPmt * months;
+    return total < principal ? principal : total;
   }
 
   static Map<String, String> get _headers => {
@@ -103,6 +122,8 @@ class ApiService {
                 'dark_mode': currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
                 'reminder_day': currentReminderDay,
+                'checkin_reminders': currentCheckinReminders,
+                'checkin_day': currentCheckinDay,
               }),
             )
             .timeout(_timeout);
@@ -120,6 +141,8 @@ class ApiService {
           currentDarkMode = data['dark_mode'] ?? false;
           currentPaymentReminders = data['payment_reminders'] ?? true;
           currentReminderDay = (data['reminder_day'] ?? 5) as int;
+          currentCheckinReminders = data['checkin_reminders'] ?? true;
+          currentCheckinDay = (data['checkin_day'] ?? 1) as int;
         }
       }
       return true;
@@ -139,6 +162,8 @@ class ApiService {
     bool? darkMode,
     bool? paymentReminders,
     int? reminderDay,
+    bool? checkinReminders,
+    int? checkinDay,
   }) async {
     currentUserName = name.trim();
     currentUserAge = age;
@@ -148,6 +173,8 @@ class ApiService {
     if (darkMode != null) currentDarkMode = darkMode;
     if (paymentReminders != null) currentPaymentReminders = paymentReminders;
     if (reminderDay != null) currentReminderDay = reminderDay.clamp(1, 28);
+    if (checkinReminders != null) currentCheckinReminders = checkinReminders;
+    if (checkinDay != null) currentCheckinDay = checkinDay.clamp(1, 28);
 
     if (!offlineMode) {
       try {
@@ -164,6 +191,8 @@ class ApiService {
                 'dark_mode': currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
                 'reminder_day': currentReminderDay,
+                'checkin_reminders': currentCheckinReminders,
+                'checkin_day': currentCheckinDay,
               }),
             )
             .timeout(_timeout);
@@ -594,7 +623,24 @@ class ApiService {
       }
     }
 
-    // Exact offline mirror of backend min-floor + 1/4 saving + LP/Snowball math
+    return computeAllocationLocal(
+      availableBalance: safeBalance,
+      strategy: strategy,
+      loans: loans,
+      savingAllocation: savingAllocation,
+    );
+  }
+
+  /// Pure synchronous (<0.1ms) exact mirror of backend min-floor + 1/4 saving + LP/Snowball math
+  /// Used during Slider.onChanged for lag-free 60fps dragging!
+  static Map<String, dynamic> computeAllocationLocal({
+    required double availableBalance,
+    required String strategy,
+    required List<Map<String, dynamic>> loans,
+    double? savingAllocation,
+    bool isHighRisk = false,
+  }) {
+    final safeBalance = availableBalance > 0 ? availableBalance : 0.0;
     double totalMin = 0.0;
     for (final l in loans) {
       final p = (l['principal_amount'] as num).toDouble();
@@ -672,18 +718,73 @@ class ApiService {
       });
     }
 
-    String suggestionMsg;
+    Map<String, dynamic> wealthSuggestion;
     if (savingAmt <= 0) {
-      suggestionMsg =
-          'Aggressive debt payoff mode active. Consider keeping at least RM 200 aside for sudden emergencies.';
-    } else if (savingAmt < 300) {
-      suggestionMsg =
-          'Keep 100% (RM ${savingAmt.toStringAsFixed(0)}) in your Emergency Fund first to build a safe 3-month buffer while clearing high-interest debt.';
+      wealthSuggestion = {
+        'emergency_fund': 0.0,
+        'investment': 0.0,
+        'emergency_pct': 0,
+        'investment_pct': 0,
+        'summary': 'Aggressive debt payoff mode is active:',
+        'bullets': [
+          {
+            'label': '0% : RM 0',
+            'detail': 'All surplus is directed toward clearing high-APR debt.',
+          },
+          {
+            'label': 'AI Tip',
+            'detail': 'Consider keeping at least RM 200 aside for sudden emergencies.',
+          },
+        ],
+        'message':
+            'Aggressive debt payoff mode active. Consider keeping at least RM 200 aside for sudden emergencies.',
+      };
+    } else if (savingAmt < 300 || isHighRisk) {
+      final amt = savingAmt.round();
+      wealthSuggestion = {
+        'emergency_fund': savingAmt,
+        'investment': 0.0,
+        'emergency_pct': 100,
+        'investment_pct': 0,
+        'summary': isHighRisk
+            ? 'Your AI risk profile recommends strengthening your safety buffer first:'
+            : 'Build your emergency cushion first before investing:',
+        'bullets': [
+          {
+            'label': '100% : RM $amt',
+            'detail': 'Emergency Fund (3-month safety buffer)',
+          },
+          {
+            'label': '0% : RM 0',
+            'detail': 'Hold investing until buffer & risk improve',
+          },
+        ],
+        'message':
+            'Keep 100% (RM $amt) in your Emergency Fund first to build a safe 3-month buffer while clearing high-interest debt.',
+      };
     } else {
       final emerg = (savingAmt * 0.70).round();
       final inv = savingAmt.round() - emerg;
-      suggestionMsg =
-          'Keep RM $emerg (70%) in your Emergency Fund and allocate RM $inv (30%) to low-risk investments (ASB / Tabung Haji / Versa ~4.5% p.a.) to grow passive returns.';
+      wealthSuggestion = {
+        'emergency_fund': emerg.toDouble(),
+        'investment': inv.toDouble(),
+        'emergency_pct': 70,
+        'investment_pct': 30,
+        'summary':
+            'Based on your AI risk profile, split your RM ${savingAmt.toStringAsFixed(0)} savings:',
+        'bullets': [
+          {
+            'label': '70% : RM $emerg',
+            'detail': 'Emergency Fund (3-month safety buffer)',
+          },
+          {
+            'label': '30% : RM $inv',
+            'detail': 'Low-Risk Investment (ASB / Tabung Haji / Versa ~4.5% p.a.)',
+          },
+        ],
+        'message':
+            'Keep RM $emerg (70%) in your Emergency Fund and allocate RM $inv (30%) to low-risk investments (ASB / Tabung Haji / Versa ~4.5% p.a.) to grow passive returns.',
+      };
     }
 
     return {
@@ -698,7 +799,8 @@ class ApiService {
           strategy == 'snowball' ? 'Greedy Snowball' : 'Linear Programming',
       'allocation_plan': plan,
       'loan_breakdown': breakdown,
-      'ai_wealth_suggestion': {'message': suggestionMsg},
+      'ml_high_risk_flag': isHighRisk,
+      'ai_wealth_suggestion': wealthSuggestion,
     };
   }
 

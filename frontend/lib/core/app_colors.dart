@@ -17,13 +17,13 @@ class AppColors {
   static const Color surplusGreen = Color(0xFF10B981);
   static const Color warningOrange = Color(0xFFD97706);
 
-  // Light Mode Surfaces (Default Day Mode)
+  // Light Mode Surfaces (Default Day Mode — Crisp High-Contrast Typography)
   static const Color lightBackground = Color(0xFFF2F7F6);
   static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFE2ECEA);
+  static const Color lightBorder = Color(0xFFCBD5E1);
   static const Color lightTextPrimary = Color(0xFF0F172A);
-  static const Color lightTextSecondary = Color(0xFF64748B);
-  static const Color lightTextMuted = Color(0xFF94A3B8);
+  static const Color lightTextSecondary = Color(0xFF334155);
+  static const Color lightTextMuted = Color(0xFF475569);
 
   // Dark Mode Surfaces
   static const Color darkBackground = Color(0xFF0F172A);

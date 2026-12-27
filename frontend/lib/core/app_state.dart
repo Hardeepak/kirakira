@@ -5,23 +5,32 @@ class AppStateNotifier extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.light; // Day Mode default
   String _preferredModel = 'optimal'; // 'optimal' (LP) | 'snowball'
   bool _paymentReminders = true;
-  int _reminderDay = 5; // Single monthly reminder day (1-28)
-  bool _showCoachMarks = false;
-  int _coachStep = 0; // 0=Home, 1=Tracker, 2=AI Engine
+  int _reminderDay = 5; // Single monthly payment reminder day (1-28)
+  bool _checkinReminders = true;
+  int _checkinDay = 1; // Monthly check-in day to update income & expenses (1-28)
 
-  // Reactive AI Plan flag (set whenever Tracker or Loans change)
+  // New-User Onboarding & Guide Tour Order:
+  // 0 = Tracker -> 1 = Loans -> 2 = AI Engine -> 3 = Home
+  bool _showCoachMarks = false;
+  int _coachStep = 0;
+
+  // Reactive AI Plan & Single-Execute Protection
   bool _aiNeedsReview = false;
   String _aiUpdateReason = '';
+  bool _aiExecutedThisMonth = false;
 
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
   String get preferredModel => _preferredModel;
   bool get paymentReminders => _paymentReminders;
   int get reminderDay => _reminderDay;
+  bool get checkinReminders => _checkinReminders;
+  int get checkinDay => _checkinDay;
   bool get showCoachMarks => _showCoachMarks;
   int get coachStep => _coachStep;
   bool get aiNeedsReview => _aiNeedsReview;
   String get aiUpdateReason => _aiUpdateReason;
+  bool get aiExecutedThisMonth => _aiExecutedThisMonth;
 
   void setDarkMode(bool dark) {
     _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
@@ -30,6 +39,7 @@ class AppStateNotifier extends ChangeNotifier {
 
   void setPreferredModel(String model) {
     _preferredModel = model;
+    _aiExecutedThisMonth = false;
     notifyListeners();
   }
 
@@ -43,10 +53,34 @@ class AppStateNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setCheckinReminders(bool enabled) {
+    _checkinReminders = enabled;
+    notifyListeners();
+  }
+
+  void setCheckinDay(int day) {
+    _checkinDay = day.clamp(1, 28);
+    notifyListeners();
+  }
+
   void markAiPlanNeedsReview(String reason) {
     ApiService.clearExecutedSnapshot();
     _aiNeedsReview = true;
     _aiUpdateReason = reason;
+    _aiExecutedThisMonth = false;
+    notifyListeners();
+  }
+
+  void markAiExecuted() {
+    _aiNeedsReview = false;
+    _aiUpdateReason = '';
+    _aiExecutedThisMonth = true;
+    notifyListeners();
+  }
+
+  void markAiModifiedBySlider() {
+    if (!_aiExecutedThisMonth) return;
+    _aiExecutedThisMonth = false;
     notifyListeners();
   }
 
@@ -59,12 +93,12 @@ class AppStateNotifier extends ChangeNotifier {
 
   void startCoachTour() {
     _showCoachMarks = true;
-    _coachStep = 0;
+    _coachStep = 0; // Starts on Tracker -> Loans -> AI Engine -> Home
     notifyListeners();
   }
 
   void nextCoachStep() {
-    if (_coachStep < 2) {
+    if (_coachStep < 3) {
       _coachStep++;
     } else {
       _showCoachMarks = false;

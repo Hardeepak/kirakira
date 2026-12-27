@@ -10,12 +10,14 @@ class NotificationService {
 
   static const int _monthlyReminderId = 1001;
   static const int _testReminderId = 1002;
+  static const int _monthlyCheckinId = 1003;
+  static const int _testCheckinId = 1004;
 
   static const AndroidNotificationDetails _androidDetails =
       AndroidNotificationDetails(
     'kirakira_payment_reminders',
-    'Monthly Payment Reminders',
-    channelDescription: 'Monthly debt payment reminders from KiraKira AI',
+    'Monthly Financial Reminders',
+    channelDescription: 'Monthly payment and budget update reminders from KiraKira AI',
     importance: Importance.high,
     priority: Priority.high,
     icon: '@mipmap/ic_launcher',
@@ -63,34 +65,32 @@ class NotificationService {
     }
   }
 
+  static tz.TZDateTime _nextMonthlyNineAm(int dayOfMonth) {
+    final safeDay = dayOfMonth.clamp(1, 28);
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, safeDay, 9, 0);
+    if (scheduled.isBefore(now)) {
+      final nextMonth = now.month == 12 ? 1 : now.month + 1;
+      final nextYear = now.month == 12 ? now.year + 1 : now.year;
+      scheduled = tz.TZDateTime(tz.local, nextYear, nextMonth, safeDay, 9, 0);
+    }
+    return scheduled;
+  }
+
   static Future<bool> scheduleMonthlyPaymentReminder({
     required int dayOfMonth,
   }) async {
     try {
       if (!_initialized) await init();
       await requestPermission();
-
       final safeDay = dayOfMonth.clamp(1, 28);
-      final now = tz.TZDateTime.now(tz.local);
-      var scheduled = tz.TZDateTime(
-        tz.local,
-        now.year,
-        now.month,
-        safeDay,
-        9,
-        0,
-      );
-      if (scheduled.isBefore(now)) {
-        final nextMonth = now.month == 12 ? 1 : now.month + 1;
-        final nextYear = now.month == 12 ? now.year + 1 : now.year;
-        scheduled = tz.TZDateTime(tz.local, nextYear, nextMonth, safeDay, 9, 0);
-      }
+      final scheduled = _nextMonthlyNineAm(safeDay);
 
       await _plugin.cancel(_monthlyReminderId);
       await _plugin.zonedSchedule(
         _monthlyReminderId,
         'KiraKira Payment Reminder',
-        'Today is the ${ordinal(safeDay)}! Review your AI Engine allocation to stay on track for debt freedom.',
+        'Today is the ${ordinal(safeDay)}! Time to pay your monthly loans and stay on track for debt freedom.',
         scheduled,
         const NotificationDetails(android: _androidDetails),
         androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
@@ -120,17 +120,73 @@ class NotificationService {
     try {
       if (!_initialized) await init();
       await requestPermission();
-
       final safeDay = dayOfMonth.clamp(1, 28);
       await _plugin.show(
         _testReminderId,
         'KiraKira Payment Reminder',
-        'Monthly alerts are active for the ${ordinal(safeDay)} of every month at 9:00 AM.',
+        'Monthly payment alerts are active for the ${ordinal(safeDay)} of every month at 9:00 AM.',
         const NotificationDetails(android: _androidDetails),
       );
       return true;
     } catch (e) {
       debugPrint('Show test notification skipped: $e');
+      return false;
+    }
+  }
+
+  static Future<bool> scheduleMonthlyCheckinReminder({
+    required int dayOfMonth,
+  }) async {
+    try {
+      if (!_initialized) await init();
+      await requestPermission();
+      final safeDay = dayOfMonth.clamp(1, 28);
+      final scheduled = _nextMonthlyNineAm(safeDay);
+
+      await _plugin.cancel(_monthlyCheckinId);
+      await _plugin.zonedSchedule(
+        _monthlyCheckinId,
+        'KiraKira Monthly Check-In',
+        'New month update! Open KiraKira to log this month\'s income & expenses for your fresh AI plan.',
+        scheduled,
+        const NotificationDetails(android: _androidDetails),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Schedule check-in reminder skipped: $e');
+      return false;
+    }
+  }
+
+  static Future<void> cancelCheckinReminders() async {
+    try {
+      if (!_initialized) return;
+      await _plugin.cancel(_monthlyCheckinId);
+    } catch (e) {
+      debugPrint('Cancel check-in reminder skipped: $e');
+    }
+  }
+
+  static Future<bool> showInstantTestCheckinReminder({
+    required int dayOfMonth,
+  }) async {
+    try {
+      if (!_initialized) await init();
+      await requestPermission();
+      final safeDay = dayOfMonth.clamp(1, 28);
+      await _plugin.show(
+        _testCheckinId,
+        'KiraKira Monthly Check-In',
+        'Monthly check-in alerts are active for the ${ordinal(safeDay)} of every month at 9:00 AM.',
+        const NotificationDetails(android: _androidDetails),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Show test check-in notification skipped: $e');
       return false;
     }
   }

@@ -274,8 +274,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _showPaymentReminderSheet(AppStateNotifier appState) {
-    int chosenDay = appState.reminderDay;
+  void _showReminderDaySheet(
+    AppStateNotifier appState, {
+    required bool isCheckin,
+  }) {
+    int chosenDay = isCheckin ? appState.checkinDay : appState.reminderDay;
 
     showModalBottomSheet(
       context: context,
@@ -305,7 +308,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Monthly Payment Reminder',
+                    isCheckin
+                        ? 'Monthly Update Reminder'
+                        : 'Monthly Payment Reminder',
                     style: TextStyle(
                       fontSize: 19,
                       fontWeight: FontWeight.w800,
@@ -314,7 +319,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Pick one day each month (9:00 AM) to receive an Android notification reminding you to pay your loans.',
+                    isCheckin
+                        ? 'Pick one day each month (9:00 AM) to remind you to update this month\'s income & expenses.'
+                        : 'Pick one day each month (9:00 AM) to receive an Android notification reminding you to pay your loans.',
                     style: TextStyle(
                       fontSize: 13,
                       color: AppColors.textSecondary(ctx),
@@ -375,9 +382,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           onPressed: () async {
-                            await NotificationService.showInstantTestReminder(
-                              dayOfMonth: chosenDay,
-                            );
+                            if (isCheckin) {
+                              await NotificationService
+                                  .showInstantTestCheckinReminder(
+                                dayOfMonth: chosenDay,
+                              );
+                            } else {
+                              await NotificationService.showInstantTestReminder(
+                                dayOfMonth: chosenDay,
+                              );
+                            }
                             if (!mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
@@ -403,27 +417,46 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ),
                           ),
                           onPressed: () async {
-                            appState.setReminderDay(chosenDay);
-                            appState.setPaymentReminders(true);
-                            await NotificationService
-                                .scheduleMonthlyPaymentReminder(
-                              dayOfMonth: chosenDay,
-                            );
-                            await ApiService.updateUserProfile(
-                              name: ApiService.currentUserName,
-                              age: ApiService.currentUserAge,
-                              education: ApiService.currentUserEducation,
-                              targetSavings: ApiService.currentTargetSavings,
-                              paymentReminders: true,
-                              reminderDay: chosenDay,
-                            );
+                            if (isCheckin) {
+                              appState.setCheckinDay(chosenDay);
+                              appState.setCheckinReminders(true);
+                              await NotificationService
+                                  .scheduleMonthlyCheckinReminder(
+                                dayOfMonth: chosenDay,
+                              );
+                              await ApiService.updateUserProfile(
+                                name: ApiService.currentUserName,
+                                age: ApiService.currentUserAge,
+                                education: ApiService.currentUserEducation,
+                                targetSavings: ApiService.currentTargetSavings,
+                                checkinReminders: true,
+                                checkinDay: chosenDay,
+                              );
+                            } else {
+                              appState.setReminderDay(chosenDay);
+                              appState.setPaymentReminders(true);
+                              await NotificationService
+                                  .scheduleMonthlyPaymentReminder(
+                                dayOfMonth: chosenDay,
+                              );
+                              await ApiService.updateUserProfile(
+                                name: ApiService.currentUserName,
+                                age: ApiService.currentUserAge,
+                                education: ApiService.currentUserEducation,
+                                targetSavings: ApiService.currentTargetSavings,
+                                paymentReminders: true,
+                                reminderDay: chosenDay,
+                              );
+                            }
                             if (!ctx.mounted) return;
                             Navigator.of(ctx).pop();
                             if (!mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
-                                  'Monthly reminder set for the ${NotificationService.ordinal(chosenDay)} at 9:00 AM',
+                                  isCheckin
+                                      ? 'Monthly update reminder set for the ${NotificationService.ordinal(chosenDay)} at 9:00 AM'
+                                      : 'Payment reminder set for the ${NotificationService.ordinal(chosenDay)} at 9:00 AM',
                                 ),
                                 behavior: SnackBarBehavior.floating,
                               ),
@@ -745,21 +778,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 Divider(height: 1, color: AppColors.border(context)),
 
-                // 4. Payment Reminders Toggle + Monthly Day Picker
+                // 4. Payment Reminders Toggle (Turning ON immediately opens Date Picker!)
                 _SettingsSwitchTile(
                   icon: Icons.notifications_none_rounded,
                   title: 'Payment Reminders',
                   subtitle: appState.paymentReminders
-                      ? 'Every ${NotificationService.ordinal(appState.reminderDay)} of the month • Tap to change'
-                      : 'Off • Tap to set monthly day',
+                      ? 'Every ${NotificationService.ordinal(appState.reminderDay)} of the month • 9:00 AM'
+                      : 'Off • Toggle on to choose a day',
                   value: appState.paymentReminders,
-                  onTap: () => _showPaymentReminderSheet(appState),
+                  onTap: () => _showReminderDaySheet(appState, isCheckin: false),
                   onChanged: (val) async {
                     appState.setPaymentReminders(val);
                     if (val) {
                       await NotificationService.scheduleMonthlyPaymentReminder(
                         dayOfMonth: appState.reminderDay,
                       );
+                      if (mounted) {
+                        _showReminderDaySheet(appState, isCheckin: false);
+                      }
                     } else {
                       await NotificationService.cancelPaymentReminders();
                     }
@@ -770,6 +806,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       targetSavings: ApiService.currentTargetSavings,
                       paymentReminders: val,
                       reminderDay: appState.reminderDay,
+                    );
+                  },
+                ),
+                Divider(height: 1, color: AppColors.border(context)),
+
+                // 4B. Monthly Update Reminder (Remind user every month to update monthly info)
+                _SettingsSwitchTile(
+                  icon: Icons.calendar_month_outlined,
+                  title: 'Monthly Update Reminder',
+                  subtitle: appState.checkinReminders
+                      ? 'Every ${NotificationService.ordinal(appState.checkinDay)} • Update monthly info'
+                      : 'Off • Toggle on to choose a day',
+                  value: appState.checkinReminders,
+                  onTap: () => _showReminderDaySheet(appState, isCheckin: true),
+                  onChanged: (val) async {
+                    appState.setCheckinReminders(val);
+                    if (val) {
+                      await NotificationService.scheduleMonthlyCheckinReminder(
+                        dayOfMonth: appState.checkinDay,
+                      );
+                      if (mounted) {
+                        _showReminderDaySheet(appState, isCheckin: true);
+                      }
+                    } else {
+                      await NotificationService.cancelCheckinReminders();
+                    }
+                    await ApiService.updateUserProfile(
+                      name: ApiService.currentUserName,
+                      age: ApiService.currentUserAge,
+                      education: ApiService.currentUserEducation,
+                      targetSavings: ApiService.currentTargetSavings,
+                      checkinReminders: val,
+                      checkinDay: appState.checkinDay,
                     );
                   },
                 ),
