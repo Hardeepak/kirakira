@@ -89,21 +89,29 @@ class _TrackerScreenState extends State<TrackerScreen> {
   void _notifyBudgetChanged(String reason) {
     if (!mounted) return;
     context.read<AppStateNotifier>().markAiPlanNeedsReview(reason);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: const Text('Budget updated — New AI plan ready'),
-          behavior: SnackBarBehavior.floating,
-          action: widget.onOpenAiPlan == null
-              ? null
-              : SnackBarAction(
-                  label: 'View Plan',
-                  textColor: AppColors.secondary,
-                  onPressed: () => widget.onOpenAiPlan?.call(),
-                ),
-        ),
-      );
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: const Text('Budget updated — New AI plan ready'),
+        duration: const Duration(seconds: 5),
+        behavior: SnackBarBehavior.floating,
+        action: widget.onOpenAiPlan == null
+            ? null
+            : SnackBarAction(
+                label: 'View Plan',
+                textColor: AppColors.secondary,
+                onPressed: () {
+                  messenger.hideCurrentSnackBar();
+                  widget.onOpenAiPlan?.call();
+                },
+              ),
+      ),
+    );
+    // Explicit 5-second auto-dismiss failsafe for Android SnackBars with actions
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) messenger.hideCurrentSnackBar();
+    });
   }
 
   void _showTransactionModal({Map<String, dynamic>? existing, bool? defaultExpense}) {

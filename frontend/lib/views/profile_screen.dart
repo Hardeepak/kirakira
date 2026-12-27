@@ -28,9 +28,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final ageCtrl = TextEditingController(
       text: ApiService.currentUserAge.toString(),
     );
-    final goalCtrl = TextEditingController(
-      text: ApiService.currentTargetSavings.toStringAsFixed(0),
-    );
     int selectedEdu = ApiService.currentUserEducation;
     final formKey = GlobalKey<FormState>();
 
@@ -81,7 +78,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       TextFormField(
                         controller: nameCtrl,
                         decoration: const InputDecoration(
-                          labelText: 'Full Name',
+                          labelText: 'Username / Full Name',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
@@ -89,39 +86,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             : null,
                       ),
                       const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: ageCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Age',
-                                prefixIcon: Icon(Icons.cake_outlined),
-                              ),
-                              validator: (v) {
-                                final val = int.tryParse(v ?? '');
-                                return (val == null || val < 15 || val > 99)
-                                    ? 'Valid age'
-                                    : null;
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: goalCtrl,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Savings Goal (RM)',
-                              ),
-                              validator: (v) =>
-                                  (double.tryParse(v ?? '') ?? -1) < 0
-                                      ? 'RM >= 0'
-                                      : null,
-                            ),
-                          ),
-                        ],
+                      TextFormField(
+                        controller: ageCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Age',
+                          prefixIcon: Icon(Icons.cake_outlined),
+                        ),
+                        validator: (v) {
+                          final val = int.tryParse(v ?? '');
+                          return (val == null || val < 15 || val > 99)
+                              ? 'Valid age'
+                              : null;
+                        },
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<int>(
@@ -147,7 +124,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             name: nameCtrl.text.trim(),
                             age: int.parse(ageCtrl.text),
                             education: selectedEdu,
-                            targetSavings: double.parse(goalCtrl.text),
+                            targetSavings: ApiService.currentTargetSavings,
                           );
                           if (!ctx.mounted) return;
                           Navigator.of(ctx).pop();
@@ -712,10 +689,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ApiService.currentUserEducation,
                       ),
                     ),
-                    _IdPill(
-                      label:
-                          'Goal: RM ${ApiService.currentTargetSavings.toStringAsFixed(0)}/mth',
-                    ),
                   ],
                 ),
               ],
@@ -759,12 +732,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 Divider(height: 1, color: AppColors.border(context)),
 
-                // 3. Dark Mode Toggle
+                // 3. Dark Mode Toggle (Follows phone system mode until changed in-app or on phone)
                 _SettingsSwitchTile(
                   icon: Icons.dark_mode_outlined,
                   title: 'Dark Mode',
-                  subtitle: appState.isDarkMode ? 'Night theme active' : 'Day theme active',
-                  value: appState.isDarkMode,
+                  subtitle: appState.isFollowingSystemTheme
+                      ? 'Following phone (${isDark ? "Dark" : "Light"})'
+                      : (isDark ? 'Night theme active' : 'Day theme active'),
+                  value: isDark,
                   onChanged: (val) async {
                     appState.setDarkMode(val);
                     await ApiService.updateUserProfile(

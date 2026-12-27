@@ -11,13 +11,39 @@ Future<void> main() async {
   runApp(const KiraKiraApp());
 }
 
-class KiraKiraApp extends StatelessWidget {
+class KiraKiraApp extends StatefulWidget {
   const KiraKiraApp({super.key});
 
   @override
+  State<KiraKiraApp> createState() => _KiraKiraAppState();
+}
+
+class _KiraKiraAppState extends State<KiraKiraApp> with WidgetsBindingObserver {
+  final AppStateNotifier _appState = AppStateNotifier();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _appState.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    // When the user changes their phone's Light/Dark mode, follow the phone automatically!
+    _appState.syncWithPhoneTheme();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AppStateNotifier(),
+    return ChangeNotifierProvider.value(
+      value: _appState,
       child: Consumer<AppStateNotifier>(
         builder: (context, appState, _) {
           return MaterialApp(

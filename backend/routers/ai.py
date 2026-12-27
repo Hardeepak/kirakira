@@ -270,16 +270,38 @@ def get_optimal_allocation(request: OptimizeReq, token: dict = Depends(verify_to
 
 
 # -------------------------------------------------------------------
-# 2. EXECUTE MONTHLY SMART ALLOCATION (PERSISTS TO FIRESTORE)
+# 2. EXECUTE MONTHLY SMART ALLOCATION (SAFE IDEMPOTENT DELTA DEDUCTION)
 # -------------------------------------------------------------------
 @router.post("/execute_allocation")
 def execute_allocation(request: ExecuteAllocationReq, token: dict = Depends(verify_token)):
     uid = token.get("uid")
     month_key = request.month or datetime.now().strftime("%Y-%m")
 
-    docs = db.collection("users").document(uid).collection("loans").stream()
-    total_debt = sum(float(doc.to_dict().get("principal_amount", 0.0)) for doc in docs)
-    remaining_after_pay = max(0.0, total_debt - request.total_debt_paid)
+    alloc_ref = db.collection("users").document(uid).collection("allocations").document(month_key)
+    prev_snap = alloc_ref.get()
+    prev_plan = prev_snap.to_dict().get("allocation_plan", {}) if prev_snap.exists else {}
+
+    loans_col = db.collection("users").document(uid).collection("loans")
+    docs = list(loans_col.stream())
+
+    remaining_after_pay = 0.0
+    updated_count = 0
+
+    for doc in docs:
+        data = doc.to_dict()
+        lid = doc.id
+        current_principal = float(data.get("principal_amount", 0.0))
+        old_paid = float(prev_plan.get(lid, 0.0))
+        new_paid = float(request.allocation_plan.get(lid, 0.0))
+        delta = round(new_paid - old_paid, 2)
+
+        if abs(delta) > 0.001:
+            new_principal = round(max(0.0, current_principal - delta), 2)
+            loans_col.document(lid).set({"principal_amount": new_principal}, merge=True)
+            remaining_after_pay += new_principal
+            updated_count += 1
+        else:
+            remaining_after_pay += current_principal
 
     record = {
         "month": month_key,
@@ -290,8 +312,12 @@ def execute_allocation(request: ExecuteAllocationReq, token: dict = Depends(veri
         "executed_at": datetime.now().isoformat(),
     }
 
-    db.collection("users").document(uid).collection("allocations").document(month_key).set(record, merge=True)
-    return {"message": "Smart Allocation Executed", "record": record}
+    alloc_ref.set(record, merge=True)
+    return {
+        "message": "Smart Allocation Executed",
+        "updated_loans": updated_count,
+        "record": record,
+    }
 
 
 # -------------------------------------------------------------------

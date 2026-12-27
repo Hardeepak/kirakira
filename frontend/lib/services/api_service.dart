@@ -26,13 +26,14 @@ class ApiService {
   static int currentUserEducation = 2; // 1=Graduate, 2=University, 3=High School
   static double currentTargetSavings = 500.0;
   static String currentPreferredModel = 'optimal'; // 'optimal' | 'snowball'
-  static bool currentDarkMode = false;
+  static bool? currentDarkMode; // null = follow phone system theme
   static bool currentPaymentReminders = true;
   static int currentReminderDay = 5;
   static bool currentCheckinReminders = true;
   static int currentCheckinDay = 1;
   static double? lastExecutedSaving;
   static double? lastExecutedDebtPay;
+  static final Map<String, Map<String, double>> _localExecutedPlansByMonth = {};
 
   static void clearExecutedSnapshot() {
     lastExecutedSaving = null;
@@ -87,22 +88,52 @@ class ApiService {
     }
   }
 
-  // --- AUTH & PROFILE ---
+  // --- AUTH & PROFILE (SUPPORTS LOGIN VIA EMAIL OR USERNAME) ---
   static Future<bool> authenticateUser({
     required String email,
     required String password,
     String? name,
     required bool isLogin,
   }) async {
-    final cleanUid =
-        email.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
-    _authToken = 'dev_uid:$cleanUid';
-    currentUserEmail = email.trim();
+    final ident = email.trim();
+    String resolvedUid =
+        ident.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+    String resolvedEmail = ident.contains('@') ? ident : '';
+
+    // Resolve username -> exact Firestore uid & email on Login
+    if (isLogin && !ident.contains('@') && !offlineMode) {
+      try {
+        final r = await http
+            .post(
+              Uri.parse('$baseUrl/users/resolve-login'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'identifier': ident}),
+            )
+            .timeout(_timeout);
+        if (r.statusCode == 200) {
+          final rd = jsonDecode(r.body);
+          if (rd['uid'] != null && rd['uid'].toString().isNotEmpty) {
+            resolvedUid = rd['uid'].toString();
+          }
+          if (rd['email'] != null && rd['email'].toString().isNotEmpty) {
+            resolvedEmail = rd['email'].toString();
+          }
+          if (rd['name'] != null && rd['name'].toString().isNotEmpty) {
+            currentUserName = rd['name'].toString();
+          }
+        }
+      } catch (e) {
+        debugPrint('resolve-login fallback: $e');
+      }
+    }
+
+    _authToken = 'dev_uid:$resolvedUid';
+    currentUserEmail = resolvedEmail;
 
     if (name != null && name.trim().isNotEmpty) {
       currentUserName = name.trim();
     } else if (isLogin) {
-      currentUserName = email.split('@').first;
+      currentUserName = ident.contains('@') ? ident.split('@').first : ident;
     }
 
     if (offlineMode) return true;
@@ -115,11 +146,13 @@ class ApiService {
               headers: _headers,
               body: jsonEncode({
                 'name': currentUserName,
+                'username': currentUserName,
+                'email': currentUserEmail,
                 'age': currentUserAge,
                 'education': currentUserEducation,
                 'target_savings': currentTargetSavings,
                 'preferred_model': currentPreferredModel,
-                'dark_mode': currentDarkMode,
+                'dark_mode': ?currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
                 'reminder_day': currentReminderDay,
                 'checkin_reminders': currentCheckinReminders,
@@ -134,11 +167,14 @@ class ApiService {
         if (res.statusCode == 200) {
           final data = jsonDecode(res.body);
           currentUserName = data['name'] ?? currentUserName;
+          if (data['email'] != null && data['email'].toString().isNotEmpty) {
+            currentUserEmail = data['email'].toString();
+          }
           currentUserAge = (data['age'] ?? 24) as int;
           currentUserEducation = (data['education'] ?? 2) as int;
-          currentTargetSavings = (data['target_savings'] ?? 500.0).toDouble();
+          currentTargetSavings = (data['target_savings'] ?? 0.0).toDouble();
           currentPreferredModel = data['preferred_model'] ?? 'optimal';
-          currentDarkMode = data['dark_mode'] ?? false;
+          currentDarkMode = data['dark_mode'] as bool?;
           currentPaymentReminders = data['payment_reminders'] ?? true;
           currentReminderDay = (data['reminder_day'] ?? 5) as int;
           currentCheckinReminders = data['checkin_reminders'] ?? true;
@@ -184,11 +220,13 @@ class ApiService {
               headers: _headers,
               body: jsonEncode({
                 'name': currentUserName,
+                'username': currentUserName,
+                'email': currentUserEmail,
                 'age': currentUserAge,
                 'education': currentUserEducation,
                 'target_savings': currentTargetSavings,
                 'preferred_model': currentPreferredModel,
-                'dark_mode': currentDarkMode,
+                'dark_mode': ?currentDarkMode,
                 'payment_reminders': currentPaymentReminders,
                 'reminder_day': currentReminderDay,
                 'checkin_reminders': currentCheckinReminders,
@@ -812,6 +850,10 @@ class ApiService {
     lastExecutedDebtPay = totalDebtPaid;
     lastExecutedSaving = savingAllocated;
 
+    // Safe Delta Deduction mirror for offline cache too (never double-deducts in same YYYY-MM)
+    final now = DateTime.now();
+    final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
+
     if (!offlineMode) {
       try {
         final res = await http
@@ -819,6 +861,7 @@ class ApiService {
               Uri.parse('$baseUrl/ai/execute_allocation'),
               headers: _headers,
               body: jsonEncode({
+                'month': monthKey,
                 'total_debt_paid': totalDebtPaid,
                 'saving_allocated': savingAllocated,
                 'allocation_plan': allocationPlan,
@@ -830,6 +873,22 @@ class ApiService {
         debugPrint('Offline executeAllocation fallback: $e');
       }
     }
+
+    // Apply idempotent delta deduction to local offline loans
+    final prevPlan = _localExecutedPlansByMonth[monthKey] ?? <String, double>{};
+    final newPlan = <String, double>{};
+    for (final loan in _localLoans) {
+      final lid = loan['id'].toString();
+      final oldPaid = prevPlan[lid] ?? 0.0;
+      final newPaid = (allocationPlan[lid] as num? ?? 0.0).toDouble();
+      final delta = newPaid - oldPaid;
+      if (delta.abs() > 0.001) {
+        final curP = (loan['principal_amount'] as num).toDouble();
+        loan['principal_amount'] = (curP - delta).clamp(0.0, double.infinity);
+      }
+      newPlan[lid] = newPaid;
+    }
+    _localExecutedPlansByMonth[monthKey] = newPlan;
     return true;
   }
 
@@ -837,6 +896,7 @@ class ApiService {
     _authToken = null;
     currentUserName = 'KiraKira User';
     currentUserEmail = '';
+    currentDarkMode = null;
     lastExecutedDebtPay = null;
     lastExecutedSaving = null;
   }

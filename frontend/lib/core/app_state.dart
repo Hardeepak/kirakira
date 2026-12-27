@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
 class AppStateNotifier extends ChangeNotifier {
-  ThemeMode _themeMode = ThemeMode.light; // Day Mode default
+  ThemeMode _themeMode = ThemeMode.system; // Follows phone Light/Dark mode by default
   String _preferredModel = 'optimal'; // 'optimal' (LP) | 'snowball'
   bool _paymentReminders = true;
   int _reminderDay = 5; // Single monthly payment reminder day (1-28)
@@ -20,6 +20,7 @@ class AppStateNotifier extends ChangeNotifier {
   bool _aiExecutedThisMonth = false;
 
   ThemeMode get themeMode => _themeMode;
+  bool get isFollowingSystemTheme => _themeMode == ThemeMode.system;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
   String get preferredModel => _preferredModel;
   bool get paymentReminders => _paymentReminders;
@@ -35,6 +36,14 @@ class AppStateNotifier extends ChangeNotifier {
   void setDarkMode(bool dark) {
     _themeMode = dark ? ThemeMode.dark : ThemeMode.light;
     notifyListeners();
+  }
+
+  /// Called automatically whenever the phone's system Light/Dark mode changes
+  void syncWithPhoneTheme() {
+    if (_themeMode != ThemeMode.system) {
+      _themeMode = ThemeMode.system;
+      notifyListeners();
+    }
   }
 
   void setPreferredModel(String model) {

@@ -48,7 +48,12 @@ class _AuthScreenState extends State<AuthScreen> {
       if (success) {
         final appState = context.read<AppStateNotifier>();
         appState.setPreferredModel(ApiService.currentPreferredModel);
-        appState.setDarkMode(ApiService.currentDarkMode);
+        // Follow phone system Light/Dark mode unless user explicitly chose one in-app
+        if (ApiService.currentDarkMode != null) {
+          appState.setDarkMode(ApiService.currentDarkMode!);
+        } else {
+          appState.syncWithPhoneTheme();
+        }
         appState.setPaymentReminders(ApiService.currentPaymentReminders);
         appState.setReminderDay(ApiService.currentReminderDay);
         appState.setCheckinReminders(ApiService.currentCheckinReminders);
@@ -131,17 +136,17 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                     const SizedBox(height: 30),
 
-                    // Full Name (Register only — clean 3-field registration)
+                    // Username / Full Name (Register only — clean 3-field registration)
                     if (!_isLogin) ...[
                       TextFormField(
                         controller: _nameController,
                         decoration: const InputDecoration(
-                          labelText: 'Full Name',
-                          hintText: 'e.g. Arya Karim',
+                          labelText: 'Username / Full Name',
+                          hintText: 'e.g. aryakarim',
                           prefixIcon: Icon(Icons.person_outline),
                         ),
-                        validator: (val) => (val == null || val.trim().isEmpty)
-                            ? 'Please enter your name'
+                        validator: (val) => (val == null || val.trim().length < 2)
+                            ? 'Please enter a username or name'
                             : null,
                       ),
                       const SizedBox(height: 14),
@@ -149,15 +154,31 @@ class _AuthScreenState extends State<AuthScreen> {
 
                     TextFormField(
                       controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email Address',
-                        hintText: 'name@student.upm.edu.my',
-                        prefixIcon: Icon(Icons.email_outlined),
+                      keyboardType: _isLogin
+                          ? TextInputType.text
+                          : TextInputType.emailAddress,
+                      decoration: InputDecoration(
+                        labelText: _isLogin
+                            ? 'Email or Username'
+                            : 'Email Address',
+                        hintText: _isLogin
+                            ? 'name@student.upm.edu.my or username'
+                            : 'name@student.upm.edu.my',
+                        prefixIcon: Icon(
+                          _isLogin ? Icons.person_outline : Icons.email_outlined,
+                        ),
                       ),
-                      validator: (val) => (val == null || !val.contains('@'))
-                          ? 'Please enter a valid email'
-                          : null,
+                      validator: (val) {
+                        final v = val?.trim() ?? '';
+                        if (_isLogin) {
+                          return v.length < 2
+                              ? 'Enter your email or username'
+                              : null;
+                        }
+                        return !v.contains('@')
+                            ? 'Please enter a valid email'
+                            : null;
+                      },
                     ),
                     const SizedBox(height: 14),
 

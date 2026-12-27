@@ -33,10 +33,10 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   String _greeting() {
-    final hour = DateTime.now().hour;
-    if (hour < 12) return 'Good Morning,';
-    if (hour < 17) return 'Good Afternoon,';
-    return 'Good Evening,';
+    final hour = DateTime.now().toLocal().hour;
+    if (hour >= 5 && hour < 12) return 'Good Morning,';
+    if (hour >= 12 && hour < 17) return 'Good Afternoon,';
+    return 'Good Evening,'; // Evening & Night (5:00 PM - 4:59 AM)
   }
 
   String _formatTargetDate(int monthsAhead) {
