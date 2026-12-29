@@ -1,6 +1,7 @@
+import math
 import os
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 import joblib
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
@@ -33,25 +34,30 @@ except Exception as e:
 # SCHEMAS
 # -------------------------------------------------------------------
 class OptimizeReq(BaseModel):
-    surplus_cash: float = Field(..., ge=0, description="Available balance (Income - Expenses)")
-    strategy: str = Field(default="optimal", description="Options: 'optimal' (LP) or 'snowball'")
+    surplus_cash: float = Field(..., ge=0, allow_inf_nan=False, description="Available balance (Income - Expenses)")
+    strategy: Literal["optimal", "snowball"] = Field(default="optimal", description="Options: 'optimal' (LP) or 'snowball'")
     saving_allocation: Optional[float] = Field(
         default=None,
         ge=0,
+        allow_inf_nan=False,
         description="Optional slider override for savings. Defaults to 1/4 of post-minimum surplus."
     )
 
 class ExecuteAllocationReq(BaseModel):
-    month: Optional[str] = Field(default=None, description="YYYY-MM format, defaults to current month")
-    total_debt_paid: float = Field(..., ge=0)
-    saving_allocated: float = Field(..., ge=0)
-    allocation_plan: dict
+    month: Optional[str] = Field(
+        default=None,
+        pattern=r"^\d{4}-(0[1-9]|1[0-2])$",
+        description="YYYY-MM format, defaults to current month",
+    )
+    total_debt_paid: float = Field(..., ge=0, allow_inf_nan=False)
+    saving_allocated: float = Field(..., ge=0, allow_inf_nan=False)
+    allocation_plan: dict[str, float]
 
 class ColdStartMLReq(BaseModel):
     age: int = Field(default=24, ge=18, le=70)
     education: int = Field(default=2, ge=1, le=3, description="1: Graduate, 2: University, 3: High School")
-    monthly_income: float = Field(..., gt=0)
-    credit_limit: float = Field(default=5000.0, ge=0)
+    monthly_income: float = Field(..., gt=0, allow_inf_nan=False)
+    credit_limit: float = Field(default=5000.0, ge=0, allow_inf_nan=False)
 
 
 # -------------------------------------------------------------------
@@ -115,6 +121,35 @@ def _build_wealth_suggestion(saving_amt: float, is_high_risk: bool) -> dict:
         "message": f"Keep RM {emergency:.0f} (70%) in your Emergency Fund and allocate RM {invest:.0f} (30%) to low-risk investments (ASB / Tabung Haji / Versa ~4.5% p.a.) to grow passive returns."
     }
 
+def _predict_high_risk(
+    profile: dict,
+    user_loans: list,
+    monthly_income: float,
+    available_balance: float,
+    total_min: float,
+) -> bool:
+    if available_balance < total_min:
+        return True
+    if risk_model is None or not user_loans:
+        return False
+    # Only unsecured high-APR revolving debt maps to credit_limit utilization in training data
+    revolving_debt = sum(
+        float(l.get("principal_amount", 0.0))
+        for l in user_loans
+        if float(l.get("interest_rate", 0.0)) >= 10.0
+    )
+    safe_income = max(monthly_income, 1000.0)
+    est_credit_limit = max(safe_income * 2.5, 5000.0)
+    feat = pd.DataFrame([{
+        "age": int(profile.get("age", 24)),
+        "education": int(profile.get("education", 2)),
+        "monthly_income": safe_income,
+        "credit_limit": est_credit_limit,
+        "total_debt": revolving_debt,
+    }])
+    return int(risk_model.predict(feat)[0]) == 1
+
+
 def _add_months_label(months_ahead: int) -> str:
     now = datetime.now()
     total_m = (now.year * 12 + (now.month - 1)) + max(0, months_ahead)
@@ -144,14 +179,19 @@ def get_optimal_allocation(request: OptimizeReq, token: dict = Depends(verify_to
         })
 
     if not user_loans:
+        safe_cash = round(max(0.0, request.surplus_cash), 2)
         return {
-            "available_balance": round(request.surplus_cash, 2),
-            "surplus_cash": round(request.surplus_cash, 2),
-            "saving_allocation": round(request.surplus_cash, 2),
+            "available_balance": safe_cash,
+            "surplus_cash": safe_cash,
+            "total_minimum_payment": 0.0,
+            "post_min_surplus": safe_cash,
+            "default_saving_allocation": safe_cash,
+            "saving_allocation": safe_cash,
             "total_loan_allocation": 0.0,
             "allocation_plan": {},
             "loan_breakdown": [],
-            "ai_wealth_suggestion": _build_wealth_suggestion(request.surplus_cash, False),
+            "ml_high_risk_flag": False,
+            "ai_wealth_suggestion": _build_wealth_suggestion(safe_cash, False),
             "message": "User has no active loans to optimize!"
         }
 
@@ -228,7 +268,8 @@ def get_optimal_allocation(request: OptimizeReq, token: dict = Depends(verify_to
 
         allocation_plan[lid] = total_for_loan
         total_loan_allocation += total_for_loan
-        total_interest_saved += total_for_loan * (l["interest_rate"] / 100.0)
+        # Count only extra repayment above mandatory minimums as interest saved
+        total_interest_saved += extra_part * (l["interest_rate"] / 100.0)
 
         loan_breakdown.append({
             "id": lid,
@@ -240,17 +281,19 @@ def get_optimal_allocation(request: OptimizeReq, token: dict = Depends(verify_to
             "extra_amount": extra_part,
         })
 
-    is_high_risk = False
-    if risk_model is not None:
-        total_debt = sum(l["principal_amount"] for l in user_loans)
-        feat = pd.DataFrame([{
-            "age": 24,
-            "education": 2,
-            "monthly_income": max(available_balance * 1.5, 1000.0),
-            "credit_limit": 5000.0,
-            "total_debt": total_debt
-        }])
-        is_high_risk = int(risk_model.predict(feat)[0]) == 1
+    profile_doc = db.collection("users").document(uid).get()
+    profile = profile_doc.to_dict() if profile_doc.exists else {}
+    income_docs = db.collection("users").document(uid).collection("incomes").stream()
+    real_income = sum(
+        _to_monthly_amount(
+            float(d.to_dict().get("amount", 0.0)),
+            d.to_dict().get("is_recurring", False),
+            d.to_dict().get("frequency", "monthly"),
+        )
+        for d in income_docs
+    )
+    ml_income = real_income if real_income > 0 else max(available_balance * 1.5, 1000.0)
+    is_high_risk = _predict_high_risk(profile, user_loans, ml_income, available_balance, total_min)
 
     return {
         "available_balance": round(available_balance, 2),
@@ -265,6 +308,7 @@ def get_optimal_allocation(request: OptimizeReq, token: dict = Depends(verify_to
         "total_annual_interest_saved": round(total_interest_saved, 2),
         "allocation_plan": allocation_plan,
         "loan_breakdown": loan_breakdown,
+        "ml_high_risk_flag": is_high_risk,
         "ai_wealth_suggestion": _build_wealth_suggestion(saving_amt, is_high_risk),
     }
 
@@ -277,6 +321,17 @@ def execute_allocation(request: ExecuteAllocationReq, token: dict = Depends(veri
     uid = token.get("uid")
     month_key = request.month or datetime.now().strftime("%Y-%m")
 
+    # Reject negative or non-finite values so attackers cannot inflate loan balances
+    sanitized_plan: dict[str, float] = {}
+    for lid, raw_amt in request.allocation_plan.items():
+        amt = float(raw_amt)
+        if not math.isfinite(amt) or amt < 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Allocation amounts must be finite and non-negative",
+            )
+        sanitized_plan[str(lid)] = round(amt, 2)
+
     alloc_ref = db.collection("users").document(uid).collection("allocations").document(month_key)
     prev_snap = alloc_ref.get()
     prev_plan = prev_snap.to_dict().get("allocation_plan", {}) if prev_snap.exists else {}
@@ -286,18 +341,19 @@ def execute_allocation(request: ExecuteAllocationReq, token: dict = Depends(veri
 
     remaining_after_pay = 0.0
     updated_count = 0
+    batch = db.batch()
 
     for doc in docs:
         data = doc.to_dict()
         lid = doc.id
         current_principal = float(data.get("principal_amount", 0.0))
         old_paid = float(prev_plan.get(lid, 0.0))
-        new_paid = float(request.allocation_plan.get(lid, 0.0))
+        new_paid = sanitized_plan.get(lid, 0.0)
         delta = round(new_paid - old_paid, 2)
 
         if abs(delta) > 0.001:
             new_principal = round(max(0.0, current_principal - delta), 2)
-            loans_col.document(lid).set({"principal_amount": new_principal}, merge=True)
+            batch.set(loans_col.document(lid), {"principal_amount": new_principal}, merge=True)
             remaining_after_pay += new_principal
             updated_count += 1
         else:
@@ -308,11 +364,12 @@ def execute_allocation(request: ExecuteAllocationReq, token: dict = Depends(veri
         "total_debt_paid": round(request.total_debt_paid, 2),
         "saving_allocated": round(request.saving_allocated, 2),
         "remaining_debt": round(remaining_after_pay, 2),
-        "allocation_plan": request.allocation_plan,
+        "allocation_plan": sanitized_plan,
         "executed_at": datetime.now().isoformat(),
     }
 
-    alloc_ref.set(record, merge=True)
+    batch.set(alloc_ref, record, merge=True)
+    batch.commit()
     return {
         "message": "Smart Allocation Executed",
         "updated_loans": updated_count,
@@ -447,26 +504,27 @@ def get_financial_health_overview(token: dict = Depends(verify_token)):
         baseline_months, accelerated_months, months_saved = 0, 0, 0
 
     preferred_model = (profile.get("preferred_model") or "optimal").lower()
-    if extra_debt > 0 and user_loans:
+    remaining_for_solver = [
+        {
+            "id": l["id"],
+            "loan_type": l["loan_type"],
+            "principal_amount": max(0.0, l["principal_amount"] - min(l["minimum_payment"], l["principal_amount"])),
+            "interest_rate": l["interest_rate"],
+        }
+        for l in user_loans
+        if l["principal_amount"] > min(l["minimum_payment"], l["principal_amount"])
+    ]
+    if extra_debt > 0 and remaining_for_solver:
         optimal_plan = (
-            optimize_allocation_snowball(extra_debt, user_loans)
+            optimize_allocation_snowball(extra_debt, remaining_for_solver)
             if preferred_model == "snowball"
-            else optimize_allocation_lp(extra_debt, user_loans)
+            else optimize_allocation_lp(extra_debt, remaining_for_solver)
         )
     else:
         optimal_plan = {}
 
-    risk_tier = "Healthy / Low Risk"
-    if risk_model is not None and user_loans:
-        feat = pd.DataFrame([{
-            "age": int(profile.get("age", 24)),
-            "education": int(profile.get("education", 2)),
-            "monthly_income": max(total_income, 1000.0),
-            "credit_limit": 5000.0,
-            "total_debt": total_debt
-        }])
-        pred_risk = int(risk_model.predict(feat)[0])
-        risk_tier = "High Risk (Action Needed)" if pred_risk == 1 else "Healthy / Low Risk"
+    is_high_risk = _predict_high_risk(profile, user_loans, total_income, available, total_min_monthly)
+    risk_tier = "High Risk (Action Needed)" if is_high_risk else "Healthy / Low Risk"
 
     history = [d.to_dict() for d in alloc_docs]
     history.sort(key=lambda x: x.get("month", ""))

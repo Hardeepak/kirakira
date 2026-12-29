@@ -88,6 +88,32 @@ class ApiService {
     }
   }
 
+  static double sumMonthlyAmount(List<Map<String, dynamic>> items) => items.fold(
+        0.0,
+        (s, item) =>
+            s +
+            toMonthlyAmount(
+              (item['amount'] as num).toDouble(),
+              item['is_recurring'] == true,
+              (item['frequency'] ?? 'monthly').toString(),
+            ),
+      );
+
+  static Map<String, dynamic> _profilePayload() => {
+        'name': currentUserName,
+        'username': currentUserName,
+        'email': currentUserEmail,
+        'age': currentUserAge,
+        'education': currentUserEducation,
+        'target_savings': currentTargetSavings,
+        'preferred_model': currentPreferredModel,
+        'dark_mode': ?currentDarkMode,
+        'payment_reminders': currentPaymentReminders,
+        'reminder_day': currentReminderDay,
+        'checkin_reminders': currentCheckinReminders,
+        'checkin_day': currentCheckinDay,
+      };
+
   // --- AUTH & PROFILE (SUPPORTS LOGIN VIA EMAIL OR USERNAME) ---
   static Future<bool> authenticateUser({
     required String email,
@@ -100,7 +126,7 @@ class ApiService {
         ident.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
     String resolvedEmail = ident.contains('@') ? ident : '';
 
-    // Resolve username -> exact Firestore uid & email on Login
+    // Resolve username -> exact Firestore uid on Login (email loaded after auth)
     if (isLogin && !ident.contains('@') && !offlineMode) {
       try {
         final r = await http
@@ -114,9 +140,6 @@ class ApiService {
           final rd = jsonDecode(r.body);
           if (rd['uid'] != null && rd['uid'].toString().isNotEmpty) {
             resolvedUid = rd['uid'].toString();
-          }
-          if (rd['email'] != null && rd['email'].toString().isNotEmpty) {
-            resolvedEmail = rd['email'].toString();
           }
           if (rd['name'] != null && rd['name'].toString().isNotEmpty) {
             currentUserName = rd['name'].toString();
@@ -144,20 +167,7 @@ class ApiService {
             .post(
               Uri.parse('$baseUrl/users/'),
               headers: _headers,
-              body: jsonEncode({
-                'name': currentUserName,
-                'username': currentUserName,
-                'email': currentUserEmail,
-                'age': currentUserAge,
-                'education': currentUserEducation,
-                'target_savings': currentTargetSavings,
-                'preferred_model': currentPreferredModel,
-                'dark_mode': ?currentDarkMode,
-                'payment_reminders': currentPaymentReminders,
-                'reminder_day': currentReminderDay,
-                'checkin_reminders': currentCheckinReminders,
-                'checkin_day': currentCheckinDay,
-              }),
+              body: jsonEncode(_profilePayload()),
             )
             .timeout(_timeout);
       } else {
@@ -218,23 +228,10 @@ class ApiService {
             .post(
               Uri.parse('$baseUrl/users/'),
               headers: _headers,
-              body: jsonEncode({
-                'name': currentUserName,
-                'username': currentUserName,
-                'email': currentUserEmail,
-                'age': currentUserAge,
-                'education': currentUserEducation,
-                'target_savings': currentTargetSavings,
-                'preferred_model': currentPreferredModel,
-                'dark_mode': ?currentDarkMode,
-                'payment_reminders': currentPaymentReminders,
-                'reminder_day': currentReminderDay,
-                'checkin_reminders': currentCheckinReminders,
-                'checkin_day': currentCheckinDay,
-              }),
+              body: jsonEncode(_profilePayload()),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
+        return res.statusCode == 200;
       } catch (e) {
         debugPrint('Offline updateUserProfile fallback: $e');
       }
@@ -381,7 +378,7 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
+        return res.statusCode == 200;
       } catch (_) {
         offlineMode = true;
       }
@@ -417,8 +414,10 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
-      } catch (_) {}
+        return res.statusCode == 200;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     final idx = _localIncomes.indexWhere((e) => e['id'] == id);
     if (idx != -1) _localIncomes[idx] = {'id': id, ...payload};
@@ -477,7 +476,7 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
+        return res.statusCode == 200;
       } catch (_) {
         offlineMode = true;
       }
@@ -513,8 +512,10 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
-      } catch (_) {}
+        return res.statusCode == 200;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     final idx = _localExpenses.indexWhere((e) => e['id'] == id);
     if (idx != -1) _localExpenses[idx] = {'id': id, ...payload};
@@ -573,7 +574,7 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
+        return res.statusCode == 200;
       } catch (_) {
         offlineMode = true;
       }
@@ -609,8 +610,10 @@ class ApiService {
               body: jsonEncode(payload),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
-      } catch (_) {}
+        return res.statusCode == 200;
+      } catch (_) {
+        offlineMode = true;
+      }
     }
     final idx = _localLoans.indexWhere((e) => e['id'] == id);
     if (idx != -1) _localLoans[idx] = {'id': id, ...payload};
@@ -847,10 +850,6 @@ class ApiService {
     required double savingAllocated,
     required Map<String, dynamic> allocationPlan,
   }) async {
-    lastExecutedDebtPay = totalDebtPaid;
-    lastExecutedSaving = savingAllocated;
-
-    // Safe Delta Deduction mirror for offline cache too (never double-deducts in same YYYY-MM)
     final now = DateTime.now();
     final monthKey = '${now.year}-${now.month.toString().padLeft(2, '0')}';
 
@@ -868,11 +867,20 @@ class ApiService {
               }),
             )
             .timeout(_timeout);
-        if (res.statusCode == 200) return true;
+        if (res.statusCode == 200) {
+          lastExecutedDebtPay = totalDebtPaid;
+          lastExecutedSaving = savingAllocated;
+          return true;
+        }
+        return false;
       } catch (e) {
+        offlineMode = true;
         debugPrint('Offline executeAllocation fallback: $e');
       }
     }
+
+    lastExecutedDebtPay = totalDebtPaid;
+    lastExecutedSaving = savingAllocated;
 
     // Apply idempotent delta deduction to local offline loans
     final prevPlan = _localExecutedPlansByMonth[monthKey] ?? <String, double>{};
@@ -889,6 +897,46 @@ class ApiService {
       newPlan[lid] = newPaid;
     }
     _localExecutedPlansByMonth[monthKey] = newPlan;
+    return true;
+  }
+
+  static const String demoEmail = '225220@student.upm.edu.my';
+
+  /// Signs into the dedicated demo account and seeds sample Malaysian data if empty.
+  static Future<bool> loginDemoUser() async {
+    currentUserAge = 24;
+    currentUserEducation = 2;
+    await authenticateUser(
+      email: demoEmail,
+      password: '',
+      name: 'Demo User',
+      isLogin: true,
+    );
+    if (offlineMode) return true;
+
+    final existingIncomes = await getIncomes();
+    if (existingIncomes.isEmpty) {
+      await addIncome(source: 'Monthly Salary', amount: 4500.0, date: '2026-12-01', isRecurring: true, frequency: 'monthly');
+      await addIncome(source: 'Freelance Design', amount: 700.0, date: '2026-12-12', isRecurring: false, frequency: 'monthly');
+    }
+    final existingExpenses = await getExpenses();
+    if (existingExpenses.isEmpty) {
+      await addExpense(category: 'Rent & Utilities', amount: 950.0, date: '2026-12-03', isRecurring: true, frequency: 'monthly');
+      await addExpense(category: 'Groceries', amount: 180.0, date: '2026-12-10', isRecurring: true, frequency: 'weekly');
+      await addExpense(category: 'Transport & Fuel', amount: 420.0, date: '2026-12-15', isRecurring: false, frequency: 'monthly');
+    }
+    final existingLoans = await getLoans();
+    if (existingLoans.isEmpty) {
+      await addLoan(loanType: 'Credit Card Balance', principalAmount: 2800.0, interestRate: 18.0, minimumPayment: 140.0, remainingMonths: 24);
+      await addLoan(loanType: 'Car Hire Purchase', principalAmount: 32000.0, interestRate: 3.5, minimumPayment: 520.0, remainingMonths: 60);
+      await addLoan(loanType: 'PTPTN Study Loan', principalAmount: 18500.0, interestRate: 1.0, minimumPayment: 150.0, remainingMonths: 120);
+    }
+    await updateUserProfile(
+      name: currentUserName,
+      age: currentUserAge,
+      education: currentUserEducation,
+      targetSavings: currentTargetSavings,
+    );
     return true;
   }
 

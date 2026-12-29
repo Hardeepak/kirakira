@@ -58,26 +58,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final expenses = await ApiService.getExpenses();
     final loans = await ApiService.getLoans();
 
-    final inc = incomes.fold(
-      0.0,
-      (s, i) =>
-          s +
-          ApiService.toMonthlyAmount(
-            (i['amount'] as num).toDouble(),
-            i['is_recurring'] == true,
-            (i['frequency'] ?? 'monthly').toString(),
-          ),
-    );
-    final exp = expenses.fold(
-      0.0,
-      (s, e) =>
-          s +
-          ApiService.toMonthlyAmount(
-            (e['amount'] as num).toDouble(),
-            e['is_recurring'] == true,
-            (e['frequency'] ?? 'monthly').toString(),
-          ),
-    );
+    final inc = ApiService.sumMonthlyAmount(incomes);
+    final exp = ApiService.sumMonthlyAmount(expenses);
     final debt = loans.fold(
       0.0,
       (s, l) => s + (l['principal_amount'] as num).toDouble(),
@@ -885,5 +867,9 @@ class _ComboChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ComboChartPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _ComboChartPainter oldDelegate) =>
+      oldDelegate.data != data ||
+      oldDelegate.selectedIndex != selectedIndex ||
+      oldDelegate.gridColor != gridColor ||
+      oldDelegate.labelColor != labelColor;
 }

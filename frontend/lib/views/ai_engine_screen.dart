@@ -69,26 +69,8 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
       return;
     }
 
-    final inc = incomes.fold(
-      0.0,
-      (s, i) =>
-          s +
-          ApiService.toMonthlyAmount(
-            (i['amount'] as num).toDouble(),
-            i['is_recurring'] == true,
-            (i['frequency'] ?? 'monthly').toString(),
-          ),
-    );
-    final exp = expenses.fold(
-      0.0,
-      (s, e) =>
-          s +
-          ApiService.toMonthlyAmount(
-            (e['amount'] as num).toDouble(),
-            e['is_recurring'] == true,
-            (e['frequency'] ?? 'monthly').toString(),
-          ),
-    );
+    final inc = ApiService.sumMonthlyAmount(incomes);
+    final exp = ApiService.sumMonthlyAmount(expenses);
     final balance = (inc - exp).clamp(0.0, double.infinity);
 
     final strategy = context.read<AppStateNotifier>().preferredModel;
@@ -390,7 +372,7 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              await ApiService.executeAllocation(
+              final ok = await ApiService.executeAllocation(
                 totalDebtPaid: totalLoan,
                 savingAllocated: _currentSaving,
                 allocationPlan: Map<String, dynamic>.from(
@@ -398,6 +380,15 @@ class _AiEngineScreenState extends State<AiEngineScreen> {
                 ),
               );
               if (!mounted) return;
+              if (!ok) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Could not execute allocation. Please try again.'),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+                return;
+              }
               context.read<AppStateNotifier>().markAiExecuted();
               _showExecutedSuccessPopup();
             },

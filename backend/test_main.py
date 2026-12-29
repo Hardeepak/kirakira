@@ -54,3 +54,28 @@ def test_financial_health_overview():
     assert "summary" in data
     assert "timeline" in data
     assert "optimal_repayment_plan" in data
+
+def test_auth_rejects_missing_and_malformed_dev_uid():
+    app.dependency_overrides.pop(verify_token, None)
+    try:
+        assert client.get("/api/loans/").status_code == 401
+        bad = client.get("/api/loans/", headers={"Authorization": "Bearer dev_uid:../other"})
+        assert bad.status_code == 401
+        empty = client.get("/api/loans/", headers={"Authorization": "Bearer dev_uid:"})
+        assert empty.status_code == 401
+    finally:
+        app.dependency_overrides[verify_token] = override_verify_token
+
+def test_rejects_negative_and_invalid_allocation_payload():
+    neg = client.post("/api/ai/optimize_allocation", json={"surplus_cash": -10.0, "strategy": "optimal"})
+    assert neg.status_code == 422
+    bad_month = client.post(
+        "/api/ai/execute_allocation",
+        json={"month": "2026-13", "total_debt_paid": 100.0, "saving_allocated": 50.0, "allocation_plan": {}},
+    )
+    assert bad_month.status_code == 422
+    neg_plan = client.post(
+        "/api/ai/execute_allocation",
+        json={"month": "2026-12", "total_debt_paid": 100.0, "saving_allocated": 50.0, "allocation_plan": {"loan1": -50.0}},
+    )
+    assert neg_plan.status_code == 400

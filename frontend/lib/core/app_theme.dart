@@ -1,6 +1,41 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app_colors.dart';
+
+Timer? _aiSnackTimer;
+
+/// Shared 5-second auto-dismissing SnackBar (cancels any prior timer so newer alerts stay full length).
+void showAiUpdatedSnackBar(
+  BuildContext context,
+  String message,
+  VoidCallback? onOpenAiPlan,
+) {
+  final messenger = ScaffoldMessenger.of(context);
+  _aiSnackTimer?.cancel();
+  messenger.hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      duration: const Duration(seconds: 5),
+      behavior: SnackBarBehavior.floating,
+      action: onOpenAiPlan == null
+          ? null
+          : SnackBarAction(
+              label: 'View Plan',
+              textColor: AppColors.secondary,
+              onPressed: () {
+                _aiSnackTimer?.cancel();
+                messenger.hideCurrentSnackBar();
+                onOpenAiPlan();
+              },
+            ),
+    ),
+  );
+  _aiSnackTimer = Timer(const Duration(seconds: 5), () {
+    messenger.hideCurrentSnackBar();
+  });
+}
 
 class AppTheme {
   static ThemeData get lightTheme {

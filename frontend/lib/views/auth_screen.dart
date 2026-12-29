@@ -31,6 +31,52 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
+  Future<void> _enterAfterAuth({required bool isNewUser}) async {
+    final appState = context.read<AppStateNotifier>();
+    appState.setPreferredModel(ApiService.currentPreferredModel);
+    if (ApiService.currentDarkMode != null) {
+      appState.setDarkMode(ApiService.currentDarkMode!);
+    } else {
+      appState.syncWithPhoneTheme();
+    }
+    appState.setPaymentReminders(ApiService.currentPaymentReminders);
+    appState.setReminderDay(ApiService.currentReminderDay);
+    appState.setCheckinReminders(ApiService.currentCheckinReminders);
+    appState.setCheckinDay(ApiService.currentCheckinDay);
+
+    if (ApiService.currentPaymentReminders) {
+      NotificationService.scheduleMonthlyPaymentReminder(
+        dayOfMonth: ApiService.currentReminderDay,
+      );
+    }
+    if (ApiService.currentCheckinReminders) {
+      NotificationService.scheduleMonthlyCheckinReminder(
+        dayOfMonth: ApiService.currentCheckinDay,
+      );
+    }
+
+    if (isNewUser) {
+      appState.startCoachTour();
+    } else {
+      appState.dismissCoachTour();
+    }
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => MainShell(initialIndex: isNewUser ? 1 : 0),
+      ),
+    );
+  }
+
+  Future<void> _loginDemo() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    await ApiService.loginDemoUser();
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    await _enterAfterAuth(isNewUser: false);
+  }
+
   Future<void> _submitForm() async {
     if (_formKey.currentState!.validate()) {
       setState(() => _isSubmitting = true);
@@ -46,43 +92,7 @@ class _AuthScreenState extends State<AuthScreen> {
       setState(() => _isSubmitting = false);
 
       if (success) {
-        final appState = context.read<AppStateNotifier>();
-        appState.setPreferredModel(ApiService.currentPreferredModel);
-        // Follow phone system Light/Dark mode unless user explicitly chose one in-app
-        if (ApiService.currentDarkMode != null) {
-          appState.setDarkMode(ApiService.currentDarkMode!);
-        } else {
-          appState.syncWithPhoneTheme();
-        }
-        appState.setPaymentReminders(ApiService.currentPaymentReminders);
-        appState.setReminderDay(ApiService.currentReminderDay);
-        appState.setCheckinReminders(ApiService.currentCheckinReminders);
-        appState.setCheckinDay(ApiService.currentCheckinDay);
-
-        if (ApiService.currentPaymentReminders) {
-          NotificationService.scheduleMonthlyPaymentReminder(
-            dayOfMonth: ApiService.currentReminderDay,
-          );
-        }
-        if (ApiService.currentCheckinReminders) {
-          NotificationService.scheduleMonthlyCheckinReminder(
-            dayOfMonth: ApiService.currentCheckinDay,
-          );
-        }
-
-        // New user registration lands on Tracker -> Loans -> AI Engine -> Home with guide!
-        // Returning sign-ins land directly on Home.
-        if (!_isLogin) {
-          appState.startCoachTour();
-        } else {
-          appState.dismissCoachTour();
-        }
-
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(
-            builder: (_) => MainShell(initialIndex: _isLogin ? 0 : 1),
-          ),
-        );
+        await _enterAfterAuth(isNewUser: !_isLogin);
       }
     }
   }
@@ -91,10 +101,12 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-            child: ConstrainedBox(
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Form(
                 key: _formKey,
@@ -249,6 +261,21 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
           ),
+        ),
+            Positioned(
+              top: 10,
+              right: 14,
+              child: IconButton.filledTonal(
+                tooltip: 'Try Demo Account',
+                style: IconButton.styleFrom(
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.14),
+                  foregroundColor: AppColors.primary,
+                ),
+                onPressed: _isSubmitting ? null : _loginDemo,
+                icon: const Icon(Icons.play_arrow_rounded),
+              ),
+            ),
+          ],
         ),
       ),
     );

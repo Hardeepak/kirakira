@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
+import '../core/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/coach_guide_overlay.dart';
 
@@ -64,29 +65,11 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
   void _notifyLoansChanged() {
     if (!mounted) return;
     context.read<AppStateNotifier>().markAiPlanNeedsReview('Loans updated');
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Loans updated — New AI plan ready'),
-        duration: const Duration(seconds: 5),
-        behavior: SnackBarBehavior.floating,
-        action: widget.onOpenAiPlan == null
-            ? null
-            : SnackBarAction(
-                label: 'View Plan',
-                textColor: AppColors.secondary,
-                onPressed: () {
-                  messenger.hideCurrentSnackBar();
-                  widget.onOpenAiPlan?.call();
-                },
-              ),
-      ),
+    showAiUpdatedSnackBar(
+      context,
+      'Loans updated — New AI plan ready',
+      widget.onOpenAiPlan,
     );
-    // Explicit 5-second auto-dismiss failsafe for Android SnackBars with actions
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) messenger.hideCurrentSnackBar();
-    });
   }
 
   Future<void> _confirmDeleteLoan(Map<String, dynamic> loan) async {
@@ -350,7 +333,13 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      typeController.dispose();
+      principalController.dispose();
+      rateController.dispose();
+      minPayController.dispose();
+      monthsController.dispose();
+    });
   }
 
   @override
@@ -528,7 +517,7 @@ class _LoanManagerScreenState extends State<LoanManagerScreen> {
                         border: Border.all(color: AppColors.border(context)),
                       ),
                       child: Text(
-                        'No active loans yet. Tap + above to add a loan profile.',
+                        'No active loans yet. Tap + below to add a loan profile.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.textSecondary(context)),
                       ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_state.dart';
+import '../core/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/coach_guide_overlay.dart';
 
@@ -41,27 +42,9 @@ class _TrackerScreenState extends State<TrackerScreen> {
     });
   }
 
-  double get _totalIncome => _incomes.fold(
-        0.0,
-        (s, i) =>
-            s +
-            ApiService.toMonthlyAmount(
-              (i['amount'] as num).toDouble(),
-              i['is_recurring'] == true,
-              (i['frequency'] ?? 'monthly').toString(),
-            ),
-      );
+  double get _totalIncome => ApiService.sumMonthlyAmount(_incomes);
 
-  double get _totalExpense => _expenses.fold(
-        0.0,
-        (s, e) =>
-            s +
-            ApiService.toMonthlyAmount(
-              (e['amount'] as num).toDouble(),
-              e['is_recurring'] == true,
-              (e['frequency'] ?? 'monthly').toString(),
-            ),
-      );
+  double get _totalExpense => ApiService.sumMonthlyAmount(_expenses);
 
   double get _totalMinDebt => _loans.fold(
         0.0,
@@ -89,29 +72,11 @@ class _TrackerScreenState extends State<TrackerScreen> {
   void _notifyBudgetChanged(String reason) {
     if (!mounted) return;
     context.read<AppStateNotifier>().markAiPlanNeedsReview(reason);
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    messenger.showSnackBar(
-      SnackBar(
-        content: const Text('Budget updated — New AI plan ready'),
-        duration: const Duration(seconds: 5),
-        behavior: SnackBarBehavior.floating,
-        action: widget.onOpenAiPlan == null
-            ? null
-            : SnackBarAction(
-                label: 'View Plan',
-                textColor: AppColors.secondary,
-                onPressed: () {
-                  messenger.hideCurrentSnackBar();
-                  widget.onOpenAiPlan?.call();
-                },
-              ),
-      ),
+    showAiUpdatedSnackBar(
+      context,
+      'Budget updated — New AI plan ready',
+      widget.onOpenAiPlan,
     );
-    // Explicit 5-second auto-dismiss failsafe for Android SnackBars with actions
-    Future.delayed(const Duration(seconds: 5), () {
-      if (mounted) messenger.hideCurrentSnackBar();
-    });
   }
 
   void _showTransactionModal({Map<String, dynamic>? existing, bool? defaultExpense}) {
@@ -318,7 +283,10 @@ class _TrackerScreenState extends State<TrackerScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      amountController.dispose();
+    });
   }
 
   void _confirmDelete({
@@ -788,5 +756,9 @@ class _TriColorRingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _TriColorRingPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _TriColorRingPainter oldDelegate) =>
+      oldDelegate.expenses != expenses ||
+      oldDelegate.debtPay != debtPay ||
+      oldDelegate.saving != saving ||
+      oldDelegate.trackColor != trackColor;
 }

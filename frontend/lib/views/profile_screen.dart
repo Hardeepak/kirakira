@@ -147,7 +147,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      ageCtrl.dispose();
+    });
   }
 
   void _showModelSelectionSheet(AppStateNotifier appState) {
@@ -565,7 +568,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         );
       },
-    );
+    ).whenComplete(() {
+      currentCtrl.dispose();
+      newCtrl.dispose();
+      confirmCtrl.dispose();
+    });
   }
 
   @override
